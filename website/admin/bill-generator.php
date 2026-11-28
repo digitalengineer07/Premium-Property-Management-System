@@ -865,7 +865,7 @@ $admin_user = s($_SESSION['admin']);
                                 <label>Rent</label>
                                 <div style="position: relative; display: flex; align-items: center;">
                                     <span style="position: absolute; left: 16px; font-size: 15px; color: #94A3B8; font-weight: 600; pointer-events: none;">₹</span>
-                                    <input type="number" id="rentAmount" placeholder="0" oninput="calculateBill()" style="padding-left: 40px;">
+                                    <input type="number" id="rentAmount" readonly placeholder="0" oninput="calculateBill()" style="padding-left: 40px;">
                                 </div>
                             </div>
 
@@ -873,7 +873,7 @@ $admin_user = s($_SESSION['admin']);
                                 <label>Maintenance</label>
                                 <div style="position: relative; display: flex; align-items: center;">
                                     <span style="position: absolute; left: 16px; font-size: 15px; color: #94A3B8; font-weight: 600; pointer-events: none;">₹</span>
-                                    <input type="number" id="maintenance" placeholder="0" oninput="calculateBill()" style="padding-left: 40px;">
+                                    <input type="number" id="maintenance" readonly placeholder="0" oninput="calculateBill()" style="padding-left: 40px;">
                                 </div>
                             </div>
 
@@ -1308,7 +1308,7 @@ $admin_user = s($_SESSION['admin']);
 
                 // Auto fill Rent and Maintenance if missing or keep previous values
                 document.getElementById('rentAmount').value = data.fixed_rent > 0 ? data.fixed_rent : '';
-                document.getElementById('maintenance').value = data.fixed_maintenance > 0 ? data.fixed_maintenance : '';
+                document.getElementById('maintenance').value = data.fixed_maintenance ?? 0;
 
                 if (data.is_base) {
                     prevInput.disabled = false;

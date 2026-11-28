@@ -502,7 +502,6 @@ $recent_transactions = mysqli_query($conn, $unified_tx_sql);
                 <div class="kpi-icon" style="color: #10B981; background: rgba(16, 185, 129, 0.1);">
                     <i class='bx bx-check-shield'></i>
                 </div>
-                <div class="trend trend-up"><i class='bx bx-trending-up'></i> 4.5%</div>
             </div>
             <div class="kpi-value">₹<?php echo format_inr($rent_collected_total); ?></div>
             <div class="kpi-label">Rent Collected</div>
@@ -512,7 +511,6 @@ $recent_transactions = mysqli_query($conn, $unified_tx_sql);
                 <div class="kpi-icon" style="color: #EF4444; background: rgba(239, 68, 68, 0.1);">
                     <i class='bx bx-error-circle'></i>
                 </div>
-                <div class="trend trend-down"><i class='bx bx-trending-down'></i> 1.2%</div>
             </div>
             <div class="kpi-value" style="color: #EF4444;">₹<?php echo format_inr($total_dues_total); ?></div>
             <div class="kpi-label">Total Dues</div>
@@ -522,7 +520,6 @@ $recent_transactions = mysqli_query($conn, $unified_tx_sql);
                 <div class="kpi-icon" style="color: #3B82F6; background: rgba(59, 130, 246, 0.1);">
                     <i class='bx bx-bolt-circle'></i>
                 </div>
-                <div class="trend trend-up"><i class='bx bx-trending-up'></i> 2.1%</div>
             </div>
             <?php $display_month = date('M', strtotime('01 ' . $prev_month_str)); ?>
             <div class="kpi-value">₹<?php echo format_inr($elec_collected_total); ?></div>
@@ -543,7 +540,6 @@ $recent_transactions = mysqli_query($conn, $unified_tx_sql);
                 <div class="kpi-icon" style="color: #8B5CF6; background: rgba(139, 92, 246, 0.1);">
                     <i class='bx bx-wallet'></i>
                 </div>
-                <div class="trend trend-up"><i class='bx bx-trending-up'></i> 8.4%</div>
             </div>
             <div class="kpi-value">₹<?php echo format_inr($total_revenue_total); ?></div>
             <div class="kpi-label">Cash Received</div>

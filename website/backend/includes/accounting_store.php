@@ -13,14 +13,14 @@ function accounting_event($conn, string $type, int $user, string $reference, arr
 function accounting_claim_receipt($conn, int $user, int $received, string $mode, string $external, string $reference): bool {
     if ($reference === '' || strlen($reference) > 100) throw new InvalidArgumentException('Invalid receipt reference.');
     $ref = mysqli_real_escape_string($conn, $reference);
+    $external = trim($external);
+    $uniqueExternal = in_array(strtolower($mode), ['upi','online','bank transfer','bank'], true) ? $external : null;
     $prior = mysqli_fetch_assoc(accounting_query($conn, "SELECT * FROM accounting_receipts WHERE reference='$ref' FOR UPDATE"));
     if ($prior) {
-        if ((int)$prior['user_id'] !== $user || accounting_paise($prior['received']) !== $received || $prior['payment_mode'] !== $mode) throw new RuntimeException('Receipt reference already used for different details.');
+        if ((int)$prior['user_id'] !== $user || accounting_paise($prior['received']) !== $received || $prior['payment_mode'] !== $mode || $prior['external_reference'] !== $uniqueExternal) throw new RuntimeException('Receipt reference already used for different details.');
         return false;
     }
     if (mysqli_num_rows(accounting_query($conn, "SELECT id FROM payments WHERE sys_tx_id='$ref' LIMIT 1"))) throw new RuntimeException('Receipt already exists in the historical ledger.');
-    $external = trim($external);
-    $uniqueExternal = in_array(strtolower($mode), ['upi','online','bank transfer','bank'], true) ? $external : null;
     if ($uniqueExternal !== null) {
         if ($external === '') throw new InvalidArgumentException('Bank/UPI transaction reference is required.');
         $safe = mysqli_real_escape_string($conn, $external);
@@ -226,7 +226,7 @@ function accounting_reverse_receipt($conn, int $paymentId, string $reason): void
         $rows = mysqli_fetch_all(accounting_query($conn, "SELECT * FROM payments WHERE $where FOR UPDATE"), MYSQLI_ASSOC);
         $walletDebit = 0;
         foreach ($rows as $payment) {
-            if (in_array($payment['payment_mode'], ['wallet','Advance Wallet Auto-Deduction','Advance Credit'], true)) throw new RuntimeException('Reverse the source receipt only after its wallet allocations have been reconciled.');
+            if (in_array(strtolower($payment['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill'], true)) throw new RuntimeException('Reverse the source receipt only after its wallet allocations have been reconciled.');
             if ($payment['bill_type'] === 'advance') $walletDebit += accounting_paise($payment['paid_amount']);
             if (($payment['adjustment_type'] ?? '') === 'extra') $walletDebit += max(0, accounting_paise($payment['adjustment_amount'] ?? 0));
         }

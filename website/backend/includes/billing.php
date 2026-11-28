@@ -11,6 +11,7 @@ function accounting_validate_bill($conn, int $user, array $input, int $excludeId
     if (!empty($profile['joining_date']) && $month < substr($profile['joining_date'], 0, 7)) throw new InvalidArgumentException('Cannot bill a period before the resident joined.');
     $issue = DateTimeImmutable::createFromFormat('!Y-m-d', $input['bill_date']);
     if (!$issue || $issue->format('Y-m-d') !== $input['bill_date']) throw new InvalidArgumentException('Invalid issue date.');
+    if ($issue->format('Y-m-d') > date('Y-m-d')) throw new InvalidArgumentException('Issue date cannot be in the future.');
     if ($month > $issue->format('Y-m') || $month > date('Y-m')) throw new InvalidArgumentException('Cannot bill future electricity consumption.');
     $rows = accounting_query($conn, "SELECT month,current_reading FROM electricity WHERE user_id=$user AND id<>$excludeId FOR UPDATE");
     $latest = null;
@@ -22,12 +23,21 @@ function accounting_validate_bill($conn, int $user, array $input, int $excludeId
     if ($latest && (new DateTimeImmutable($latest['period'].'-01'))->modify('+1 month')->format('Y-m') !== $month) throw new InvalidArgumentException('Generate the missing month first.');
     $previous = $latest ? $latest['reading'] : (int)$profile['base_reading'];
     if (!preg_match('/^\d{1,10}$/D', (string)$input['current_reading']) || (float)$input['current_reading'] > 2147483647 || (int)$input['current_reading'] < $previous) throw new InvalidArgumentException('Current reading must be a valid meter value at least equal to the last reading.');
-    if ((int)$input['previous_reading'] !== $previous) throw new InvalidArgumentException('Previous reading has changed. Reload the resident before billing.');
+    if (!preg_match('/^\d{1,10}$/D', (string)($input['previous_reading'] ?? '')) || (int)$input['previous_reading'] !== $previous) throw new InvalidArgumentException('Previous reading has changed. Reload the resident before billing.');
     $units = (int)$input['current_reading'] - $previous;
     $values = [];
     foreach (['rate_per_unit','rent_amount','maintenance','extra_charges','dues'] as $field) {
         $values[$field] = accounting_paise($input[$field] ?? 0);
         if ($values[$field] < 0) throw new InvalidArgumentException('Charges cannot be negative.');
+    }
+    if ($excludeId === 0) {
+        foreach (['rent_amount'=>'fixed_rent', 'maintenance'=>'fixed_maintenance'] as $charge => $profileField) {
+            $agreed = accounting_paise($profile[$profileField]);
+            if ($values[$charge] !== $agreed) {
+                throw new InvalidArgumentException('Rent or maintenance differs from the resident profile. Reload the billing form.');
+            }
+            $values[$charge] = $agreed;
+        }
     }
     if ($values['dues'] !== 0) throw new InvalidArgumentException('Prior dues remain on their original invoices. Do not add them to a new bill.');
     $values['amount'] = $units * $values['rate_per_unit'];

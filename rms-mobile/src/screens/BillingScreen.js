@@ -257,8 +257,7 @@ const BillingScreen = ({ navigation }) => {
                 style={styles.inputBox}
                 keyboardType="numeric"
                 value={rent}
-                onChangeText={setRent}
-                onFocus={() => handleInputFocus(rent, setRent)}
+                editable={false}
               />
             </View>
             <View style={styles.inputGroup}>
@@ -267,8 +266,7 @@ const BillingScreen = ({ navigation }) => {
                 style={styles.inputBox}
                 keyboardType="numeric"
                 value={maintenance}
-                onChangeText={setMaintenance}
-                onFocus={() => handleInputFocus(maintenance, setMaintenance)}
+                editable={false}
               />
             </View>
           </View>

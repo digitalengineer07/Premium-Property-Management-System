@@ -119,6 +119,11 @@ try {
     accounting_query($conn, 'START TRANSACTION');
     $validated = accounting_validate_bill($conn, $user_id, (array)$data + ['bill_date' => $bill_date]);
     $units_consumed = $validated['units'];
+    $rate_per_unit = $validated['values']['rate_per_unit'];
+    $rent_amount = $validated['values']['rent_amount'];
+    $maintenance = $validated['values']['maintenance'];
+    $dues = $validated['values']['dues'];
+    $extra_charges = $validated['values']['extra_charges'];
     $electricity_amount = $validated['values']['amount'];
     $total_amount = $validated['values']['total_amount'];
 } catch (Throwable $failure) {
@@ -155,7 +160,7 @@ try {
         throw new Exception("Prepare failed: " . mysqli_error($conn));
     }
 
-    mysqli_stmt_bind_param($stmt, "issiiiiddddddds", 
+    mysqli_stmt_bind_param($stmt, "issiiiissssssss",
         $user_id, 
         $month_display, 
         $bill_date,

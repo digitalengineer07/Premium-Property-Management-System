@@ -9,7 +9,7 @@ function generate_payment_hash($user, $amount, $ref) { return hash('sha256', "$u
 require_once __DIR__ . '/../website/admin/allocate_payment.php';
 require_once __DIR__ . '/../website/backend/includes/billing.php';
 require_once __DIR__ . '/accounting_test.php';
-accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
+accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, fixed_maintenance DECIMAL(12,2) DEFAULT 500, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE rent (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),rent_amount DECIMAL(12,2),status VARCHAR(20),due_date DATE,paid_date DATE) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE electricity (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),amount DECIMAL(12,2) DEFAULT 0,rent_amount DECIMAL(12,2) DEFAULT 0,maintenance DECIMAL(12,2) DEFAULT 0,dues DECIMAL(12,2) DEFAULT 0,extra_charges DECIMAL(12,2) DEFAULT 0,total_amount DECIMAL(12,2),status VARCHAR(20),elec_status VARCHAR(20),rent_status VARCHAR(20),paid_date DATE,current_reading INT) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE payments (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,bill_type VARCHAR(50),bill_id INT,month VARCHAR(50),total_amount DECIMAL(12,2),payment_mode VARCHAR(50),paid_amount DECIMAL(12,2),payment_date DATE,payment_time TIME,transaction_id VARCHAR(100),sys_tx_id VARCHAR(100),verification_hash VARCHAR(64),adjustment_type VARCHAR(30),adjustment_amount DECIMAL(12,2) DEFAULT 0) ENGINE=InnoDB");
@@ -33,6 +33,8 @@ allocate_bulk_payment($conn, 2, '22000', 'UPI', 'utr1', 'receipt1');
 check(['Paid','Paid','Partial'], array_column(mysqli_fetch_all(accounting_query($conn, 'SELECT status FROM electricity ORDER BY id'), MYSQLI_ASSOC), 'status'), 'Database multi-month statuses');
 check(1040000, accounting_balances($conn, 2)['net_paise'], 'Three-month arrears after partial payment');
 check(false, allocate_bulk_payment($conn, 2, '22000', 'UPI', 'utr1', 'receipt1'), 'Receipt replay is idempotent');
+try { allocate_bulk_payment($conn, 2, '22000', 'UPI', 'different-utr', 'receipt1'); throw new Exception('Changed UTR accepted as a replay'); }
+catch (RuntimeException $expected) { $checks++; }
 check(1040000, accounting_balances($conn, 2)['net_paise'], 'Replay leaves balance unchanged');
 allocate_bulk_payment($conn, 2, '10400.01', 'Cash', 'cash2', 'receipt2');
 check(1, accounting_balances($conn, 2)['credit_paise'], 'Paise overpayment saved');
@@ -52,7 +54,7 @@ check(0, (int)mysqli_fetch_row(accounting_query($conn, "SELECT COUNT(*) FROM pay
 try { accounting_specific_payment($conn, 3, 'electricity', 1, '50', 'Cash', 'wrong', 'wrong'); throw new Exception('Ownership check absent'); }
 catch (RuntimeException $e) { $checks++; }
 check(0, accounting_balances($conn, 3)['credit_paise'], 'Wrong resident cannot pay another invoice');
-foreach ([['dues'=>'10800'], ['rate_per_unit'=>'-8'], ['current_reading'=>'-1'], ['previous_reading'=>'99'], ['bill_month'=>'2026-13'], ['rent_amount'=>'10000.001']] as $change) {
+foreach ([['bill_date'=>'2099-01-01'], ['previous_reading'=>'0abc'], ['rent_amount'=>'9999.99'], ['maintenance'=>'499.99'], ['dues'=>'10800'], ['rate_per_unit'=>'-8'], ['current_reading'=>'-1'], ['previous_reading'=>'99'], ['bill_month'=>'2026-13'], ['rent_amount'=>'10000.001']] as $change) {
     try {
         accounting_atomic($conn, fn()=>accounting_validate_bill($conn, 1, array_merge($input, $change)));
         throw new Exception('Invalid invoice accepted');
