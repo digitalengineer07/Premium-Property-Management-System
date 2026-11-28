@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
-import axios from 'axios';
+import axios, { serverUrl, endSession } from '../api';
 
 const { width } = Dimensions.get('window');
 
@@ -28,7 +28,7 @@ const ProfileScreen = ({ navigation }) => {
 
   const fetchProfile = async () => {
     try {
-      const response = await axios.get('http://192.168.1.19/renter-system/api/admin/get_profile_data.php');
+      const response = await axios.get(serverUrl('/api/admin/get_profile_data.php'));
       if (response.data.status === 'success') {
         setProfile(response.data.data);
       }
@@ -51,7 +51,7 @@ const ProfileScreen = ({ navigation }) => {
 
     setIsUpdating(true);
     try {
-      const res = await axios.post('http://192.168.1.19/renter-system/api/admin/mobile_update_password.php', {
+      const res = await axios.post(serverUrl('/api/admin/mobile_update_password.php'), {
         current_password: currentPassword,
         new_password: newPassword
       });
@@ -81,7 +81,8 @@ const ProfileScreen = ({ navigation }) => {
         { 
           text: "Log Out", 
           style: "destructive",
-          onPress: () => {
+          onPress: async () => {
+            try { await endSession(); } catch {}
             navigation.reset({
               index: 0,
               routes: [{ name: 'Login' }],

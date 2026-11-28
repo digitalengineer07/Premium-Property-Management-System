@@ -1,0 +1,6 @@
+Options -Indexes
+ServerSignature Off
+
+<FilesMatch "(?i)\.(php[0-9]*|phtml|phar|cgi|pl|shtml|asp|aspx)(\.|$)">
+    Require all denied
+</FilesMatch>

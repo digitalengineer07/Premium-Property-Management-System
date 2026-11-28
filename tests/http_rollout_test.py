@@ -1,5 +1,5 @@
 """Exercise real handlers on the clone-only local test server; never production."""
-import base64, http.cookiejar, json, re, urllib.request, urllib.parse, urllib.error
+import base64, http.cookiejar, json, re, secrets, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 
 BASE = 'http://127.0.0.1:8091/'
@@ -85,6 +85,27 @@ check(request(opener,'api/admin/mobile_save_bill.php',{},resident_token,True)[0]
 status,body=request(opener,'api/resident/dashboard_stats.php',token=resident_token)
 check(status==200 and json.loads(body).get('status')=='success','Resident API balance')
 check(json.loads(body)['data']['kpis']['total_due']==10799.99,'Resident API agrees with partial-payment ledger')
+mobile_bill = {'user_id':resident['id'],'bill_month':'2026-02','previous_reading':100,'current_reading':200,'rate_per_unit':8,'rent_amount':10000,'maintenance':500,'dues':0}
+status,body=request(opener,'api/admin/mobile_save_bill.php',mobile_bill,token,True)
+check(status==200 and json.loads(body)['status']=='success','Admin mobile generates bill: '+body)
+ledger='api/resident/ledger.php'
+status,body=request(opener,ledger,token=resident_token)
+check(status==200 and len(json.loads(body)['bills'])==2 and json.loads(body)['due']=='22099.99','Mobile ledger lists owned bills and exact balance')
+claim={'amount':'100.01','utr':str(100000000000 + secrets.randbelow(900000000000))}
+status,body=request(opener,ledger,claim,resident_token,True)
+check(status==200,'Mobile claim accepted: '+body)
+ref=json.loads(body)['reference']
+status,body=request(opener,ledger,claim,resident_token,True)
+check(status==200 and json.loads(body)['reference']==ref,'Mobile claim retry is idempotent')
+_,body=request(opener,ledger,token=resident_token)
+state=json.loads(body)
+entry=next(row for row in state['claims'] if row['sys_tx_id']==ref)
+check(entry['status']=='Pending' and state['due']=='22099.99','Unverified claim does not change balance')
+_,html=request(admin,'admin/payment-verifications.php')
+request(admin,'admin/payment-verifications.php',{'csrf':hidden(html,'csrf'),'id':entry['id'],'action':'approve'})
+_,body=request(opener,ledger,token=resident_token)
+state=json.loads(body)
+check(state['due']=='21999.98' and state['claims'][0]['status']=='Approved','Web approval posts exact mobile payment: '+body)
 request(opener,'api/auth/logout.php',{},resident_token,True)
 check(request(opener,'api/resident/dashboard_stats.php',token=resident_token)[0]==401,'Logged-out token revoked')
 print(f'{checks} HTTP checks passed')

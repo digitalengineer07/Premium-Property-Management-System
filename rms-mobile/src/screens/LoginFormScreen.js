@@ -3,10 +3,10 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, SafeAreaView, Dime
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import axios from 'axios';
+import axios, { serverUrl, setSession } from '../api';
 
 const { width } = Dimensions.get('window');
-const API_URL = 'http://192.168.1.19/renter-system/api/auth/login.php';
+const API_URL = serverUrl('/api/auth/login.php');
 
 export default function LoginFormScreen({ route, navigation }) {
   const { role } = route.params || { role: 'admin' };
@@ -31,7 +31,8 @@ export default function LoginFormScreen({ route, navigation }) {
         role: role
       });
 
-      if (response.data.status === 'success') {
+      if (response.data.status === 'success' && response.data.token) {
+        setSession(response.data.token);
         if (role === 'admin') {
           navigation.replace('AdminDashboard');
         } else {

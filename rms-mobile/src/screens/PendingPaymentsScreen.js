@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, SafeAreaView, Platform, StatusBar } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import axios from 'axios';
+import axios, { serverUrl } from '../api';
 
 export default function PendingPaymentsScreen({ navigation }) {
   const [records, setRecords] = useState([]);
@@ -13,7 +13,7 @@ export default function PendingPaymentsScreen({ navigation }) {
 
   const fetchRecords = async () => {
     try {
-      const response = await axios.get('http://192.168.1.19/renter-system/api/admin/get_all_pending.php');
+      const response = await axios.get(serverUrl('/api/admin/get_all_pending.php'));
       if (response.data.status === 'success') {
         setRecords(response.data.data);
       }

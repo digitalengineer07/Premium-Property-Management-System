@@ -1,7 +1,7 @@
 <?php
 // Read-only CLI audit: connects independently of web sessions and application bootstrap.
 if (PHP_SAPI !== 'cli') exit;
-require_once __DIR__ . '/../includes/accounting_store.php';
+require_once __DIR__ . '/../website/backend/includes/accounting_store.php';
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $conn = mysqli_connect(getenv('AUDIT_DB_HOST') ?: '127.0.0.1', getenv('AUDIT_DB_USER') ?: 'root', getenv('AUDIT_DB_PASSWORD') ?: '', getenv('AUDIT_DB_NAME') ?: 'renter_system', (int)(getenv('AUDIT_DB_PORT') ?: 3306));
 accounting_query($conn, 'START TRANSACTION READ ONLY');

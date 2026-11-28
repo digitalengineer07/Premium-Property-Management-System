@@ -4,10 +4,10 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
-import axios from 'axios';
+import axios, { serverUrl, endSession } from '../api';
 
 const { width } = Dimensions.get('window');
-const API_URL = 'http://192.168.1.19/renter-system/api/resident/profile.php';
+const API_URL = serverUrl('/api/resident/profile.php');
 
 export default function ResidentProfileScreen({ route, navigation }) {
   const { token } = route.params || {};
@@ -63,7 +63,10 @@ export default function ResidentProfileScreen({ route, navigation }) {
       "Are you sure you want to log out?",
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Logout", style: "destructive", onPress: () => navigation.replace('Login') }
+        { text: "Logout", style: "destructive", onPress: async () => {
+          try { await endSession(); } catch {}
+          navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        } }
       ]
     );
   };
@@ -85,7 +88,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
     setIsSaving(true);
     try {
       const response = await axios.post(
-        'http://192.168.1.19/renter-system/api/resident/update_profile.php',
+        serverUrl('/api/resident/update_profile.php'),
         editForm,
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
@@ -120,7 +123,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
     setIsChangingPassword(true);
     try {
       const response = await axios.post(
-        'http://192.168.1.19/renter-system/api/resident/change_password.php',
+        serverUrl('/api/resident/change_password.php'),
         { current_password: passwordForm.currentPassword, new_password: passwordForm.newPassword },
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
@@ -170,7 +173,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
       formData.append('token', token); // Fallback for servers that strip Authorization headers
 
       const response = await axios.post(
-        'http://192.168.1.19/renter-system/api/resident/upload_aadhar.php',
+        serverUrl('/api/resident/upload_aadhar.php'),
         formData,
         {
           headers: {
@@ -245,7 +248,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
           <View style={styles.profileCard}>
               <View style={styles.profileImageContainer}>
                 <Image 
-                  source={{ uri: profile.profile_pic ? `http://192.168.1.19/renter-system/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }} 
+                  source={{ uri: profile.profile_pic ? `${serverUrl()}/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
                   style={styles.profilePic} 
                 />
                 <TouchableOpacity style={styles.editPicBtn}>

@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import axios from 'axios';
+import axios, { serverUrl } from '../api';
 
 const BillingScreen = ({ navigation }) => {
   const [renters, setRenters] = useState([]);
@@ -20,11 +20,11 @@ const BillingScreen = ({ navigation }) => {
   const [ratePerUnit, setRatePerUnit] = useState('8.0');
   const [rent, setRent] = useState('');
   const [maintenance, setMaintenance] = useState('');
-  const [dues, setDues] = useState('');
   const [extraCharges, setExtraCharges] = useState('');
   const [extraDesc, setExtraDesc] = useState('');
   
-  const currentMonth = new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
+  const [billPeriod, setBillPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const currentMonth = billPeriod;
 
   useEffect(() => {
     fetchRenters();
@@ -32,7 +32,7 @@ const BillingScreen = ({ navigation }) => {
 
   const fetchRenters = async () => {
     try {
-      const response = await axios.get('http://192.168.1.19/renter-system/api/admin/get_renters_for_billing.php');
+      const response = await axios.get(serverUrl('/api/admin/get_renters_for_billing.php'));
       if (response.data.status === 'success') {
         setRenters(response.data.data);
       }
@@ -47,7 +47,6 @@ const BillingScreen = ({ navigation }) => {
     setSelectedRenter(renter);
     setRent(renter.fixed_rent.toString());
     setMaintenance(renter.fixed_maintenance.toString());
-    setDues(renter.pending_adjustment.toString());
     setCurrentReading('');
     setExtraCharges('');
     setExtraDesc('');
@@ -60,7 +59,7 @@ const BillingScreen = ({ navigation }) => {
   const rateVal = parseFloat(ratePerUnit) || 0;
   const rentVal = parseFloat(rent) || 0;
   const maintVal = parseFloat(maintenance) || 0;
-  const duesVal = parseFloat(dues) || 0;
+  const duesVal = 0;
   const extraVal = parseFloat(extraCharges) || 0;
 
   const handleInputFocus = (value, setter) => {
@@ -74,6 +73,10 @@ const BillingScreen = ({ navigation }) => {
   const totalPayable = electricityCost + rentVal + maintVal + duesVal + extraVal;
 
   const handleCheckout = () => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(billPeriod)) {
+      Alert.alert('Validation Error', 'Enter the billing month as YYYY-MM.');
+      return;
+    }
     if (!selectedRenter) {
       Alert.alert('Validation Error', 'Please select a resident.');
       return;
@@ -91,18 +94,18 @@ const BillingScreen = ({ navigation }) => {
     try {
       const payload = {
         user_id: selectedRenter.id,
-        bill_month: currentMonth,
+        bill_month: billPeriod,
         previous_reading: prevReadingVal,
         current_reading: currentReadingVal,
         rate_per_unit: rateVal,
         rent_amount: rentVal,
         maintenance: maintVal,
-        dues: duesVal,
+        dues: 0,
         extra_charges: extraVal,
         extra_charges_desc: extraDesc
       };
 
-      const response = await axios.post('http://192.168.1.19/renter-system/api/admin/mobile_save_bill.php', payload);
+      const response = await axios.post(serverUrl('/api/admin/mobile_save_bill.php'), payload);
       
       if (response.data.status === 'success') {
         Alert.alert('Success', 'Bill generated successfully!', [
@@ -112,7 +115,7 @@ const BillingScreen = ({ navigation }) => {
         Alert.alert('Error', response.data.message || 'Failed to generate bill.');
       }
     } catch (error) {
-      Alert.alert('Error', 'Network error or server error.');
+      Alert.alert('Error', error.response?.data?.message || 'Could not reach the billing server.');
     } finally {
       setIsSubmitting(false);
     }
@@ -142,7 +145,7 @@ const BillingScreen = ({ navigation }) => {
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>New Bill</Text>
-          <Text style={styles.headerSubtitle}>{currentMonth}</Text>
+          <TextInput style={styles.headerSubtitle} accessibilityLabel="Billing month (YYYY-MM)" value={billPeriod} onChangeText={setBillPeriod} maxLength={7} />
         </View>
         <View style={{ width: 40 }} />
       </View>
@@ -273,14 +276,7 @@ const BillingScreen = ({ navigation }) => {
           <View style={styles.divider} />
 
           <View style={styles.inputGroupFull}>
-            <Text style={styles.inputLabel}>Past Dues (₹)</Text>
-            <TextInput 
-              style={[styles.inputBox, duesVal > 0 && { color: '#EF4444' }]}
-              keyboardType="numeric"
-              value={dues}
-              onChangeText={setDues}
-              onFocus={() => handleInputFocus(dues, setDues)}
-            />
+            <Text style={styles.inputLabel}>Past dues stay on the original bills.</Text>
           </View>
         </View>
 

@@ -3,14 +3,14 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, S
 import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
-import axios from 'axios';
+import axios, { serverUrl } from '../api';
 
 const { width, height } = Dimensions.get('window');
-const API_URL = 'http://192.168.1.19/renter-system/api/resident/dashboard_stats.php';
+const API_URL = serverUrl('/api/resident/dashboard_stats.php');
 
 // Mock Header Image (Using the AI generated one)
 // Note: Normally we'd use require(), but we'll use an absolute path for local expo dev
-const HEADER_BG_IMAGE = 'http://192.168.1.19/renter-system/assets/img/resident_header_bg.png'; // We will just use the generated image URI if available, or a gradient fallback. 
+const HEADER_BG_IMAGE = serverUrl('/assets/img/resident_header_bg.png'); // We will just use the generated image URI if available, or a gradient fallback.
 
 export default function ResidentDashboardScreen({ route, navigation }) {
   const { token } = route.params || {};
@@ -116,7 +116,7 @@ export default function ResidentDashboardScreen({ route, navigation }) {
                 <View style={styles.topNav}>
                   <View style={styles.userInfoRow}>
                     <Image 
-                      source={{ uri: profile.profile_pic ? `http://192.168.1.19/renter-system/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }} 
+                      source={{ uri: profile.profile_pic ? `${serverUrl()}/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
                       style={styles.profilePic} 
                     />
                     <View style={styles.userNameContainer}>

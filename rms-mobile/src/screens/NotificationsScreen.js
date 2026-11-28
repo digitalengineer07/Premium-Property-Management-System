@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, SafeAreaView, Platform, StatusBar } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import axios from 'axios';
+import axios, { serverUrl } from '../api';
 
 export default function NotificationsScreen({ navigation }) {
   const [notifications, setNotifications] = useState([]);
@@ -17,7 +17,7 @@ export default function NotificationsScreen({ navigation }) {
   const fetchNotifications = async () => {
     setLoading(true);
     try {
-      const response = await axios.get('http://192.168.1.19/renter-system/api/admin/get_notifications.php');
+      const response = await axios.get(serverUrl('/api/admin/get_notifications.php'));
       if (response.data.status === 'success') {
         setNotifications(response.data.data);
       }

@@ -1,5 +1,5 @@
 <?php
-require_once __DIR__ . '/../includes/accounting.php';
+require_once __DIR__ . '/../website/backend/includes/accounting.php';
 $checks = 0;
 function check($expected, $actual, $label) {
     global $checks;

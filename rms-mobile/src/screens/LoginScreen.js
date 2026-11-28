@@ -3,13 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, Dim
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
-import axios from 'axios';
 
 const { width } = Dimensions.get('window');
-
-// Set this to your local IP for Android emulator or physical device testing
-// e.g., 'http://192.168.1.100/renter-system/api'
-const API_URL = 'http://10.0.2.2/renter-system/api'; 
 
 export default function LoginScreen({ navigation }) {
   const [role, setRole] = useState('resident'); // 'resident' or 'admin'

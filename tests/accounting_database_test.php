@@ -6,8 +6,8 @@ $conn = mysqli_connect('127.0.0.1', 'root', '', null, (int)(getenv('ACCOUNTING_T
 mysqli_query($conn, 'CREATE DATABASE IF NOT EXISTS accounting_test');
 mysqli_select_db($conn, 'accounting_test');
 function generate_payment_hash($user, $amount, $ref) { return hash('sha256', "$user:$amount:$ref"); }
-require_once __DIR__ . '/../admin/allocate_payment.php';
-require_once __DIR__ . '/../includes/billing.php';
+require_once __DIR__ . '/../website/admin/allocate_payment.php';
+require_once __DIR__ . '/../website/backend/includes/billing.php';
 require_once __DIR__ . '/accounting_test.php';
 accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE rent (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),rent_amount DECIMAL(12,2),status VARCHAR(20),due_date DATE,paid_date DATE) ENGINE=InnoDB");
@@ -83,7 +83,7 @@ catch (RuntimeException $e) { $checks++; }
 check(1000000, accounting_balances($conn,3)['net_paise'], 'Repeated reversal cannot double the debt');
 
 // Opaque authentication sessions, role restrictions, expiry and password-change revocation.
-require_once __DIR__ . '/../includes/api_auth.php';
+require_once __DIR__ . '/../website/backend/includes/api_auth.php';
 accounting_query($conn,"ALTER TABLE users ADD username VARCHAR(50), ADD password VARCHAR(255), ADD status VARCHAR(20) DEFAULT 'active'");
 accounting_query($conn,"CREATE TEMPORARY TABLE api_sessions(token_hash CHAR(64) PRIMARY KEY,account_id INT,role VARCHAR(20),password_fingerprint CHAR(64),expires_at DATETIME,revoked_at DATETIME NULL) ENGINE=InnoDB");
 accounting_query($conn,"UPDATE users SET username='test',password='hash-one' WHERE id=1");

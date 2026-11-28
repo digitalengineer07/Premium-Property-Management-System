@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import axios from 'axios';
+import axios, { serverUrl } from '../api';
 
 const ResidentsScreen = ({ navigation }) => {
   const [residents, setResidents] = useState([]);
@@ -19,7 +19,7 @@ const ResidentsScreen = ({ navigation }) => {
 
   const fetchResidents = async () => {
     try {
-      const response = await axios.get('http://192.168.1.19/renter-system/api/admin/get_residents_directory.php');
+      const response = await axios.get(serverUrl('/api/admin/get_residents_directory.php'));
       if (response.data.status === 'success') {
         setResidents(response.data.data);
         setFilteredResidents(response.data.data);
@@ -70,7 +70,7 @@ const ResidentsScreen = ({ navigation }) => {
   const renderResidentCard = ({ item }) => {
     const statusObj = getStatusBadge(item.status);
     const hasDues = item.fixed_rent > 0 || item.fixed_maintenance > 0;
-    const avatarUrl = item.profile_pic ? `http://192.168.1.19/renter-system/${item.profile_pic}` : null;
+    const avatarUrl = item.profile_pic ? `${serverUrl()}/${item.profile_pic}` : null;
 
     return (
       <View style={styles.card}>

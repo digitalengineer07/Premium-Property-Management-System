@@ -11,9 +11,9 @@ if (strpos($target, 'test') === false && (empty($options['backup']) || !is_file(
     fwrite(STDERR, "A non-empty backup file is required for a non-test database.\n"); exit(1);
 }
 putenv('RMS_DB_NAME=' . $target);
-require_once __DIR__ . '/../includes/database_connection.php';
+require_once __DIR__ . '/../website/backend/includes/database_connection.php';
 $conn = rms_database_connection();
 if (mysqli_fetch_row(mysqli_query($conn, 'SELECT DATABASE()'))[0] !== $target) throw new RuntimeException('Migration target mismatch. No changes made.');
-require_once __DIR__ . '/../includes/accounting_schema.php';
+require_once __DIR__ . '/../website/backend/includes/accounting_schema.php';
 accounting_migrate($conn);
 echo "Migration complete on $target. Historical invoice amounts were not changed.\n";

@@ -7,8 +7,8 @@ if (!preg_match('/^[A-Za-z0-9_]+$/D', $target)) { fwrite(STDERR, "Explicit --dat
 $apply = array_key_exists('apply', $options);
 if ($apply && (empty($options['backup']) || !is_file($options['backup']) || filesize($options['backup']) === 0)) { fwrite(STDERR, "A non-empty backup is required.\n"); exit(1); }
 putenv('RMS_DB_NAME=' . $target);
-require_once __DIR__ . '/../includes/database_connection.php';
-require_once __DIR__ . '/../includes/accounting_store.php';
+require_once __DIR__ . '/../website/backend/includes/database_connection.php';
+require_once __DIR__ . '/../website/backend/includes/accounting_store.php';
 $conn = rms_database_connection();
 if (mysqli_fetch_row(accounting_query($conn, 'SELECT DATABASE()'))[0] !== $target) throw new RuntimeException('Target mismatch.');
 $changes = accounting_atomic($conn, function () use ($conn, $apply) {

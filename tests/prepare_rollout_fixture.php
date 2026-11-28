@@ -1,8 +1,8 @@
 <?php
 if (PHP_SAPI !== 'cli') exit;
 putenv('RMS_DB_NAME=renter_rollout_test');
-require_once __DIR__ . '/../db.php';
-require_once __DIR__ . '/../admin/allocate_payment.php';
+require_once __DIR__ . '/../website/db.php';
+require_once __DIR__ . '/../website/admin/allocate_payment.php';
 if (mysqli_fetch_row(accounting_query($conn,'SELECT DATABASE()'))[0] !== 'renter_rollout_test') throw new RuntimeException('Test target mismatch.');
 $suffix = bin2hex(random_bytes(5));
 $password = bin2hex(random_bytes(20));
