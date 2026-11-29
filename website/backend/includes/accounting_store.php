@@ -226,7 +226,7 @@ function accounting_reverse_receipt($conn, int $paymentId, string $reason): void
         $rows = mysqli_fetch_all(accounting_query($conn, "SELECT * FROM payments WHERE $where FOR UPDATE"), MYSQLI_ASSOC);
         $walletDebit = 0;
         foreach ($rows as $payment) {
-            if (in_array(strtolower($payment['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill'], true)) throw new RuntimeException('Reverse the source receipt only after its wallet allocations have been reconciled.');
+            if (in_array(strtolower($payment['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill','ledger reallocation'], true)) throw new RuntimeException('Reverse the source receipt only after its wallet allocations have been reconciled.');
             if ($payment['bill_type'] === 'advance') $walletDebit += accounting_paise($payment['paid_amount']);
             if (($payment['adjustment_type'] ?? '') === 'extra') $walletDebit += max(0, accounting_paise($payment['adjustment_amount'] ?? 0));
         }

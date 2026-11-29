@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, SafeAreaView, Dimensions, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 
-const { width } = Dimensions.get('window');
 
 export default function LoginScreen({ navigation }) {
   const [role, setRole] = useState('resident'); // 'resident' or 'admin'
-  const [loading, setLoading] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
+  const stackRoles = width / fontScale < 390;
+  const stackFeatures = width / fontScale < 310;
 
   const handleProceed = () => {
     navigation.navigate('LoginForm', { role });
@@ -17,7 +19,7 @@ export default function LoginScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        
+
         {/* Header Section */}
         <View style={styles.headerSection}>
           {/* Custom SVG Background Curve */}
@@ -29,9 +31,9 @@ export default function LoginScreen({ navigation }) {
                   <Stop offset="1" stopColor="#4F46E5" stopOpacity="1" />
                 </SvgGradient>
               </Defs>
-              <Path 
+              <Path
                 d={`M 0 0 L ${width * 0.55} 0 C ${width * 0.4} 10, ${width * 0.3} 90, ${width * 0.15} 140 C ${width * 0.05} 170, 10 250, 0 300 Z`}
-                fill="url(#waveGrad)" 
+                fill="url(#waveGrad)"
               />
             </Svg>
           </View>
@@ -56,9 +58,9 @@ export default function LoginScreen({ navigation }) {
               <Text style={styles.titleLargeHighlight}>Rent & Bill </Text>
               <Text style={styles.titleLarge}>Management</Text>
             </View>
-            
+
             <Text style={styles.subtitle}>
-              Manage bills, track payments, and{'\n'}oversee financial records with ease.
+              Manage bills, track payments, and oversee financial records with ease.
             </Text>
           </View>
         </View>
@@ -66,35 +68,35 @@ export default function LoginScreen({ navigation }) {
         {/* Unified Feature Bar */}
         <View style={styles.featureBarContainer}>
           <View style={styles.featureBar}>
-            
-            <View style={styles.featureItem}>
+
+            <View style={[styles.featureItem, stackFeatures && styles.fullWidth]}>
               <View style={[styles.featureIconBox, { backgroundColor: '#F3E8FF' }]}>
                 <MaterialCommunityIcons name="file-document-outline" size={14} color="#8B5CF6" />
               </View>
               <Text style={styles.featureText}>Easy Billing</Text>
             </View>
 
-            <View style={styles.featureDivider} />
 
-            <View style={styles.featureItem}>
+
+            <View style={[styles.featureItem, stackFeatures && styles.fullWidth]}>
               <View style={[styles.featureIconBox, { backgroundColor: '#DBEAFE' }]}>
                 <MaterialCommunityIcons name="account-group-outline" size={14} color="#3B82F6" />
               </View>
               <Text style={styles.featureText}>Manage Residents</Text>
             </View>
 
-            <View style={styles.featureDivider} />
 
-            <View style={styles.featureItem}>
+
+            <View style={[styles.featureItem, stackFeatures && styles.fullWidth]}>
               <View style={[styles.featureIconBox, { backgroundColor: '#DCFCE7' }]}>
                 <MaterialCommunityIcons name="chart-bar" size={14} color="#10B981" />
               </View>
               <Text style={styles.featureText}>Track Payments</Text>
             </View>
 
-            <View style={styles.featureDivider} />
 
-            <View style={styles.featureItem}>
+
+            <View style={[styles.featureItem, stackFeatures && styles.fullWidth]}>
               <View style={[styles.featureIconBox, { backgroundColor: '#FFEDD5' }]}>
                 <MaterialCommunityIcons name="bell-outline" size={14} color="#F59E0B" />
               </View>
@@ -107,11 +109,11 @@ export default function LoginScreen({ navigation }) {
         {/* Main Role Selection Card */}
         <View style={styles.mainCard}>
           <View style={styles.cardHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
               <View style={styles.headerIconBox}>
                 <MaterialCommunityIcons name="account-outline" size={20} color="#6366F1" />
               </View>
-              <View>
+              <View style={{ flexShrink: 1 }}>
                 <Text style={styles.cardTitle}>Choose Your Role</Text>
                 <Text style={styles.cardSubtitle}>Select how you want to continue</Text>
               </View>
@@ -123,8 +125,8 @@ export default function LoginScreen({ navigation }) {
           </View>
 
           {/* Role Selectors - Side by Side */}
-          <View style={styles.roleContainer}>
-            <TouchableOpacity activeOpacity={0.8} style={{ flex: 1 }} onPress={() => setRole('resident')}>
+          <View style={[styles.roleContainer, stackRoles && styles.stackedRoles]}>
+            <TouchableOpacity activeOpacity={0.8} accessibilityRole="radio" style={stackRoles ? styles.fullWidth : styles.flexRole} accessibilityState={{ checked: role === 'resident' }} onPress={() => setRole('resident')}>
               {role === 'resident' ? (
                 <LinearGradient colors={['#6366F1', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.roleActive}>
                   <View style={styles.roleIconActiveBox}>
@@ -151,9 +153,9 @@ export default function LoginScreen({ navigation }) {
               )}
             </TouchableOpacity>
 
-            <View style={{ width: 12 }} />
 
-            <TouchableOpacity activeOpacity={0.8} style={{ flex: 1 }} onPress={() => setRole('admin')}>
+
+            <TouchableOpacity activeOpacity={0.8} accessibilityRole="radio" style={stackRoles ? styles.fullWidth : styles.flexRole} accessibilityState={{ checked: role === 'admin' }} onPress={() => setRole('admin')}>
               {role === 'admin' ? (
                 <LinearGradient colors={['#6366F1', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.roleActive}>
                   <View style={styles.roleIconActiveBox}>
@@ -191,7 +193,7 @@ export default function LoginScreen({ navigation }) {
           </View>
 
           {/* Proceed Button */}
-          <TouchableOpacity activeOpacity={0.8} onPress={handleProceed}>
+          <TouchableOpacity accessibilityRole="button" activeOpacity={0.8} onPress={handleProceed}>
             <LinearGradient colors={['#818CF8', '#4F46E5', '#3730A3']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.proceedButton}>
               <MaterialCommunityIcons name="login-variant" size={20} color="#fff" />
               <Text style={styles.proceedButtonText}>Proceed to Login</Text>
@@ -247,12 +249,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   scrollContent: {
-    paddingBottom: 40,
+    paddingBottom: 24,
+    width: '100%',
+    maxWidth: 620,
+    alignSelf: 'center',
   },
   headerSection: {
-    paddingTop: 80,
+    paddingTop: 22,
     paddingHorizontal: 24,
-    paddingBottom: 40,
+    paddingBottom: 32,
     position: 'relative',
     overflow: 'visible', // Allow blobs to bleed slightly
   },
@@ -342,38 +347,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#475569',
     lineHeight: 20,
-    maxWidth: '80%',
+    maxWidth: '100%',
   },
   featureBarContainer: {
     paddingHorizontal: 20,
     marginTop: -20,
-    marginBottom: 30,
+    marginBottom: 18,
     zIndex: 10,
   },
   featureBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    rowGap: 10,
     backgroundColor: '#fff',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 100,
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 8,
+    padding: 14,
+    borderRadius: 20,
+    elevation: 3,
   },
   featureItem: {
+    width: '50%',
+    paddingHorizontal: 4,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  featureDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: '#e2e8f0',
-    marginHorizontal: 8,
-  },
+  fullWidth: { width: '100%' },
+  stackedRoles: { flexDirection: 'column' },
+  flexRole: { flex: 1 },
   featureIconBox: {
     width: 20,
     height: 20,
@@ -383,7 +382,8 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   featureText: {
-    fontSize: 10,
+    flexShrink: 1,
+    fontSize: 12,
     fontWeight: '700',
     color: '#1e293b',
   },
@@ -399,6 +399,8 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   cardHeader: {
+    flexWrap: 'wrap',
+    gap: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -435,6 +437,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   roleContainer: {
+    gap: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },

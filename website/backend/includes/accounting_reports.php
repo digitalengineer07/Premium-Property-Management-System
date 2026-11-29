@@ -28,7 +28,7 @@ function accounting_report($conn, ?string $period = null): array {
     $rows = accounting_query($conn, 'SELECT * FROM payments ORDER BY payment_date,id');
     while ($p = mysqli_fetch_assoc($rows)) {
         if ($period !== null && substr($p['payment_date'], 0, 7) !== $period) continue;
-        if (in_array(strtolower($p['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill'], true)) continue;
+        if (in_array(strtolower($p['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill','ledger reallocation'], true)) continue;
         $amount = accounting_paise($p['paid_amount'] ?? 0);
         $cash += $amount;
         if ($p['bill_type'] === 'security_deposit') $deposits += $amount;
@@ -85,7 +85,7 @@ function accounting_cash_in_range($conn, ?string $start, string $end): array {
     $rows = accounting_query($conn, 'SELECT bill_type,paid_amount,payment_mode,payment_date FROM payments');
     while ($p = mysqli_fetch_assoc($rows)) {
         if (($start !== null && $p['payment_date'] < $start) || $p['payment_date'] > $end) continue;
-        if (in_array(strtolower($p['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill'], true)) continue;
+        if (in_array(strtolower($p['payment_mode'] ?? ''), ['wallet','advance wallet auto-deduction','advance credit','extra from bill','ledger reallocation'], true)) continue;
         $amount = accounting_paise($p['paid_amount'] ?? 0);
         $cash += $amount;
         if ($p['bill_type'] === 'security_deposit') $deposits += $amount;

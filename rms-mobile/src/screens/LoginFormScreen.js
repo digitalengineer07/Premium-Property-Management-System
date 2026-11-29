@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, SafeAreaView, Dimensions, KeyboardAvoidingView, Platform, ScrollView, Image, Alert, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Keyboard, useWindowDimensions, KeyboardAvoidingView, Platform, ScrollView, Image, Alert, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import axios, { serverUrl, setSession } from '../api';
 
-const { width } = Dimensions.get('window');
 const API_URL = serverUrl('/api/auth/login.php');
 
 export default function LoginFormScreen({ route, navigation }) {
@@ -16,7 +16,22 @@ export default function LoginFormScreen({ route, navigation }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
+  const { width } = useWindowDimensions();
+  const passwordInput = useRef(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const shown = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+
   const handleLogin = async () => {
+    if (isLoading) return;
     if (!username || !password) {
       Alert.alert("Validation Error", "Please enter both username and password.");
       return;
@@ -57,11 +72,11 @@ export default function LoginFormScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent}>
           
           {/* Header Section (Matching the Role Selector) */}
-          <View style={styles.headerSection}>
+          <View style={[styles.headerSection, keyboardOpen && styles.hidden]}>
             {/* Background Elements */}
             <View style={styles.bgBlobTopLeft}>
               <Svg width={width} height={350} viewBox={`0 0 ${width} 350`}>
@@ -111,7 +126,7 @@ export default function LoginFormScreen({ route, navigation }) {
           </View>
 
           {/* Form Card */}
-          <View style={styles.formCard}>
+          <View style={[styles.formCard, keyboardOpen && styles.editingCard]}>
             
             {/* Role Indicator */}
             <View style={styles.roleIndicator}>
@@ -134,6 +149,12 @@ export default function LoginFormScreen({ route, navigation }) {
                   placeholderTextColor="#94a3b8"
                   value={username}
                   onChangeText={setUsername}
+                  accessibilityLabel="Username or email"
+                  autoComplete="username"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => passwordInput.current?.focus()}
+                  autoCorrect={false}
                   autoCapitalize="none"
                 />
               </View>
@@ -148,11 +169,17 @@ export default function LoginFormScreen({ route, navigation }) {
                   style={styles.input}
                   placeholder="Enter your password"
                   placeholderTextColor="#94a3b8"
+                  ref={passwordInput}
+                  accessibilityLabel="Password"
+                  autoComplete="current-password"
+                  returnKeyType="go"
+                  submitBehavior="submit"
+                  onSubmitEditing={handleLogin}
                   secureTextEntry={!showPassword}
                   value={password}
                   onChangeText={setPassword}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"} hitSlop={8} onPress={() => setShowPassword(!showPassword)}>
                   <MaterialCommunityIcons name={showPassword ? "eye-outline" : "eye-off-outline"} size={20} color="#64748b" />
                 </TouchableOpacity>
               </View>
@@ -164,7 +191,7 @@ export default function LoginFormScreen({ route, navigation }) {
             </TouchableOpacity>
 
             {/* Sign In Button */}
-            <TouchableOpacity activeOpacity={0.8} onPress={handleLogin} style={{ marginTop: 8 }} disabled={isLoading}>
+            <TouchableOpacity activeOpacity={0.8} onPress={handleLogin} accessibilityRole="button" accessibilityLabel="Sign in" disabled={isLoading}>
               <LinearGradient colors={['#8B5CF6', '#3B82F6']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.loginButton}>
                 {isLoading ? (
                   <ActivityIndicator color="#fff" size="small" />
@@ -180,7 +207,7 @@ export default function LoginFormScreen({ route, navigation }) {
           </View>
 
           {/* Footer Section */}
-          <View style={styles.footerSection}>
+          <View style={[styles.footerSection, keyboardOpen && styles.hidden]}>
             {/* Biometric Login Option */}
             <TouchableOpacity activeOpacity={0.7} style={styles.biometricButton}>
               <Ionicons name="finger-print-outline" size={22} color="#6366F1" />
@@ -220,12 +247,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F4F7FF', // Slight off-white/blue
   },
+  hidden: { display: 'none' },
+  editingCard: { marginTop: 8 },
   scrollContent: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
     paddingBottom: 40,
     flexGrow: 1,
   },
   headerSection: {
-    paddingTop: 60,
+    paddingTop: 16,
     paddingHorizontal: 24,
     paddingBottom: 40,
     position: 'relative',
@@ -321,10 +353,10 @@ const styles = StyleSheet.create({
     color: '#6366F1',
   },
   formCard: {
-    marginHorizontal: 24,
+    marginHorizontal: 16,
     backgroundColor: '#fff',
     borderRadius: 24,
-    padding: 24,
+    padding: 18,
     shadowColor: '#4F46E5',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.05,
@@ -340,7 +372,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3E8FF',
     paddingVertical: 14,
     borderRadius: 12,
-    marginBottom: 24,
+    marginBottom: 16,
   },
   roleIndicatorText: {
     fontSize: 13,
@@ -349,7 +381,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   inputContainer: {
-    marginBottom: 20,
+    marginBottom: 12,
   },
   inputLabel: {
     fontSize: 12,
@@ -364,7 +396,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 12,
     paddingHorizontal: 16,
-    height: 52,
+    minHeight: 48,
+    paddingVertical: 4,
     backgroundColor: '#fff',
   },
   inputIcon: {
@@ -377,7 +410,7 @@ const styles = StyleSheet.create({
   },
   forgotPassword: {
     alignSelf: 'flex-end',
-    marginBottom: 24,
+    marginBottom: 12,
   },
   forgotPasswordText: {
     fontSize: 12,
@@ -388,7 +421,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 52,
+    minHeight: 48,
+    paddingVertical: 4,
     borderRadius: 16,
   },
   loginButtonText: {
