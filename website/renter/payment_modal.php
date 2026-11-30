@@ -157,11 +157,11 @@
                           <label style="font-size: 13px; font-weight: 700; color: var(--text-dark); display: block; margin-bottom: 8px;">Payment Mode</label>
                           <div style="display: flex; gap: 12px; margin-bottom: 16px;">
                               <label style="flex: 1; border: 1px solid var(--primary-purple); background: rgba(98, 75, 255, 0.05); color: var(--primary-purple); padding: 12px; border-radius: 12px; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 2px; font-weight: 600; font-size: 13px;" class="pm-mode-label" id="label-upi">
-                                  <input type="radio" name="payment_method" value="UPI" checked onchange="toggleRefField(true)" style="display: none;">
+                                  <input type="radio" name="payment_method" value="UPI" <?= RMS_UPI_PAYEE === '' ? 'disabled' : 'checked' ?> onchange="toggleRefField(true)" style="display: none;">
                                   <i class='bx bx-mobile'></i> UPI
                               </label>
                               <label style="flex: 1; border: 1px solid var(--border); padding: 12px; border-radius: 12px; text-align: center; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 2px; font-weight: 600; font-size: 13px;" class="pm-mode-label" id="label-cash">
-                                  <input type="radio" name="payment_method" value="Cash" onchange="toggleRefField(false)" style="display: none;">
+                                  <input type="radio" name="payment_method" value="Cash" <?= RMS_UPI_PAYEE === '' ? 'checked' : '' ?> onchange="toggleRefField(false)" style="display: none;">
                                   <i class='bx bx-money'></i> Cash
                               </label>
                           </div>
@@ -239,6 +239,7 @@
                       </script>
                   </div>
                   
+                  <?php if (RMS_UPI_PAYEE !== ''): ?>
                   <div class="pm-col-right">
                       <div class="pm-qr-section">
                           <div style="background: white; padding: 10px; border-radius: 16px; display: inline-block; margin-bottom: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); align-self: center;">
@@ -261,7 +262,7 @@
                           function showOwnerScannerInline() {
                               let qr = document.getElementById('dynamicQR');
                               qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=150x150&data='
-                                  + encodeURIComponent('upi://pay?pa=' + <?= json_encode(RMS_UPI_PAYEE) ?> + '&cu=INR');
+                                  + encodeURIComponent(document.getElementById('upiDeepLinkBtn').href);
                               qr.style.width = '100%';
                               qr.style.height = 'auto';
                               qr.style.maxWidth = '250px';
@@ -280,13 +281,16 @@
                           </script>
                       </div>
                   </div>
+                  <?php endif; ?>
               </div>
           </div>
       </div>
       <script>
       let paymentTimerInterval;
       function openPaymentModal(amount, title, type, id = 0, month = '') {
-          if (amount <= 0) {
+          const upiId = <?= json_encode(RMS_UPI_PAYEE, JSON_HEX_TAG) ?>;
+          const parts = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(amount));
+          if (!parts || !/[1-9]/.test(parts[0])) {
               if (typeof showToast === 'function') {
                   showToast("No outstanding balance to pay for this item.", "info");
               } else {
@@ -295,20 +299,29 @@
               return;
           }
           
-          document.getElementById('paymentAmountDisplay').innerText = Math.round(amount).toString();
+          <?php if (!empty($dashboardPaymentModal)): ?>
+          const lastOpen = Number(localStorage.getItem('lastModalOpenTime'));
+          if (lastOpen && Date.now() - lastOpen < 120000) {
+              showToast('Please wait two minutes before reopening the payment scanner.', 'info');
+              return;
+          }
+          localStorage.setItem('lastModalOpenTime', Date.now());
+          <?php endif; ?>
+          if (!upiId) toggleRefField(false);
+          const exactAmount = parts[1] + '.' + (parts[2] || '').padEnd(2, '0');
+          document.getElementById('paymentAmountDisplay').innerText = exactAmount;
           document.getElementById('paymentTitle').innerText = title;
           document.getElementById('hiddenBillType').value = type;
           document.getElementById('hiddenBillId').value = id;
-          document.getElementById('hiddenAmount').value = amount;
+          document.getElementById('hiddenAmount').value = exactAmount;
           if (month && month !== 'undefined' && month !== '') {
               document.getElementById('hiddenMonth').value = month;
           } else {
               document.getElementById('hiddenMonth').value = '';
           }
           
-          const upiId = <?= json_encode(RMS_UPI_PAYEE) ?>;
           const payeeName = <?= json_encode(HOUSE_NAME, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-          const upiUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(payeeName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(title)}`;
+          const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${exactAmount}&cu=INR&tn=${encodeURIComponent(title)}`;
           
           const qrImage = document.getElementById('dynamicQR');
           if (qrImage) {
@@ -323,11 +336,13 @@
               }
           }
           
+          document.body.style.overflow = 'hidden';
           startPaymentTimer();
           document.getElementById('paymentModal').style.display = 'flex';
       }
 
       function closePaymentModal() {
+          document.body.style.overflow = '';
           document.getElementById('paymentModal').style.display = 'none';
           if (paymentTimerInterval) clearInterval(paymentTimerInterval);
       }

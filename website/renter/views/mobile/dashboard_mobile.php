@@ -65,7 +65,7 @@
             </div>
         </div>
         <div class="m-reminder-action" style="text-align: right;">
-            <button onclick="openPaymentModal(<?php echo (float)$onboarding_due; ?>, 'Onboarding Security & Advance', 'onboarding')" style="background: white; color: #059669; border: none; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
+            <button onclick="openPaymentModal('<?= $onboarding_due ?>', 'Onboarding Security & Advance', 'onboarding')" style="background: white; color: #059669; border: none; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
                 Pay ₹<?php echo number_format($onboarding_due); ?> <i class='bx bx-right-arrow-alt' style="font-size: 16px;"></i>
             </button>
         </div>
@@ -85,7 +85,7 @@
             </div>
         </div>
         <div class="m-reminder-action" style="text-align: right;">
-            <button onclick="openPaymentModal(<?php echo max(0, (float)$total_due); ?>, 'Total Outstanding Balance', 'total')" style="background: white; color: #FF4B6B; border: none; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
+            <button onclick="openPaymentModal('<?= $total_due ?>', 'Total Outstanding Balance', 'total')" style="background: white; color: #FF4B6B; border: none; padding: 8px 16px; border-radius: 20px; font-size: 13px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
                 Pay Now <i class='bx bx-right-arrow-alt' style="font-size: 16px;"></i>
             </button>
         </div>

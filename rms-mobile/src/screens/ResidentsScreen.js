@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import axios, { serverUrl } from '../api';
+import axios, { profileImageSource, serverUrl } from '../api';
 
 const ResidentsScreen = ({ navigation }) => {
   const [residents, setResidents] = useState([]);
@@ -70,14 +70,14 @@ const ResidentsScreen = ({ navigation }) => {
   const renderResidentCard = ({ item }) => {
     const statusObj = getStatusBadge(item.status);
     const hasDues = item.fixed_rent > 0 || item.fixed_maintenance > 0;
-    const avatarUrl = item.profile_pic ? `${serverUrl()}/${item.profile_pic}` : null;
+    const avatar = profileImageSource(item.profile_pic);
 
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
           <View style={styles.avatarContainer}>
-            {avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={styles.avatarImage} />
+            {avatar ? (
+              <Image source={avatar} style={styles.avatarImage} />
             ) : (
               <Text style={styles.avatarInitial}>{item.name.charAt(0)}</Text>
             )}

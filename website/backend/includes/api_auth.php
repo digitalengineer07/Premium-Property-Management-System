@@ -70,7 +70,8 @@ function api_validate_token($conn, string $token, ?string $role = null): ?array 
     $account = $result ? mysqli_fetch_assoc($result) : null;
     if (!$account || !hash_equals($session['password_fingerprint'], hash('sha256', $account['password']))) return null;
     if ($table === 'users' && ($account['status'] ?? 'active') !== 'active') return null;
-    return ['id'=>$id, 'role'=>$session['role'], 'username'=>$account['username']];
+    return ['id'=>$id, 'role'=>$session['role'], 'username'=>$account['username'],
+        'workspace_slug'=>TenantConnectionManager::workspaceSlug()];
 }
 
 function api_request_token(): string {

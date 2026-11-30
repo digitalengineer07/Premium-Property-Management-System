@@ -2,11 +2,17 @@
 // onboarding-guide.php - Professional 2-Page Resident Handbook
 require_once "db.php";
 
+session_start();
+$admin = isset($_SESSION['admin'], $_SESSION['admin_id']);
+$owner = (int)($_SESSION['user_id'] ?? 0);
+if (!$admin && !$owner) { http_response_code(403); exit; }
+header('Cache-Control: private, no-store');
 $renter_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
+if (!$admin && $renter_id !== $owner) { http_response_code(404); exit; }
 $renter_name = "Resident Name";
 $room_no = "___";
 $username = "your_username";
-$password = "your_password";
+$password = "Set using your private invite";
 
 if ($renter_id > 0) {
     $stmt = mysqli_prepare($conn, "SELECT name, room_no, username FROM users WHERE id = ?");
@@ -21,8 +27,7 @@ if ($renter_id > 0) {
     mysqli_stmt_close($stmt);
 }
 
-// Allow passing password via URL for printing, OR default to placeholder
-$password = isset($_GET['pass']) ? htmlspecialchars($_GET['pass']) : "123456"; 
+
 ?>
 <!DOCTYPE html>
 <html lang="en">

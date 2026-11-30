@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, S
 import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
-import axios, { serverUrl } from '../api';
+import axios, { profileImageSource, serverUrl } from '../api';
 
 const { width, height } = Dimensions.get('window');
 
@@ -114,7 +114,7 @@ export default function ResidentDashboardScreen({ route, navigation }) {
                 <View style={styles.topNav}>
                   <View style={styles.userInfoRow}>
                     <Image 
-                      source={{ uri: profile.profile_pic ? `${serverUrl()}/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
+                      source={profileImageSource(profile.profile_pic) || { uri: 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
                       style={styles.profilePic} 
                     />
                     <View style={styles.userNameContainer}>

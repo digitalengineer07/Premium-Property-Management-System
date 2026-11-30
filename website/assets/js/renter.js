@@ -55,8 +55,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
 const paymentModal = document.getElementById('paymentModal');
 const scannerModal = document.getElementById('scannerModal');
-const dynamicQR = document.getElementById('dynamicQR');
-const amountSpan = document.getElementById('paymentAmountDisplay');
 // Toast Notification System
 window.showToast = function(message, type = 'error') {
     const toast = document.createElement('div');
@@ -101,96 +99,6 @@ window.showToast = function(message, type = 'error') {
     }, 3500);
 };
 
-const paymentTitle = document.getElementById('paymentTitle');
-const hiddenBillType = document.getElementById('hiddenBillType');
-const hiddenBillId = document.getElementById('hiddenBillId');
-const hiddenMonth = document.getElementById('hiddenMonth');
-const hiddenAmount = document.getElementById('hiddenAmount');
-const paymentTimer = document.getElementById('paymentTimer');
-let timerInterval = null;
-
-function openPaymentModal(amount, title = "Rent + Main.", type = "total", id = null, month = '') {
-    // Level 3 Security: Rate Limiting to prevent modal opening spam
-    const rateLimitKey = 'lastModalOpenTime';
-    const lastOpen = localStorage.getItem(rateLimitKey);
-    const cooldownMs = 2 * 60 * 1000; // 2 minutes cooldown
-    
-    if (lastOpen && (Date.now() - parseInt(lastOpen)) < cooldownMs) {
-        const remainingSecs = Math.ceil((cooldownMs - (Date.now() - parseInt(lastOpen))) / 1000);
-        const remainingMins = Math.ceil(remainingSecs / 60);
-        
-        if (typeof showToast === 'function') {
-            showToast(`Security Limit: Please wait ${remainingMins} min(s) to open scanner.`, "error");
-        } else {
-            alert(`Security Limit: Please wait ${remainingMins} min(s) to open scanner.`);
-        }
-        return;
-    }
-    
-    // Set timestamp for next modal open rate limit check
-    localStorage.setItem(rateLimitKey, Date.now());
-
-    if (!amountSpan) return;
-    
-    // Format amount securely (strip commas, ensure 2 decimal places)
-    let numericAmount = parseFloat(amount.toString().replace(/,/g, ''));
-    if (isNaN(numericAmount) || numericAmount <= 0) {
-        if (typeof showToast === 'function') {
-            showToast("No pending dues to pay at this moment!", "success");
-        } else {
-            alert("No pending dues to pay at this moment!");
-        }
-        return;
-    }
-    const formattedAmount = numericAmount.toFixed(2);
-    
-    amountSpan.textContent = numericAmount.toLocaleString('en-IN');
-    paymentTitle.textContent = title;
-    hiddenAmount.value = numericAmount;
-    hiddenBillType.value = type;
-    hiddenBillId.value = id;
-    if (hiddenMonth) hiddenMonth.value = month;
-
-    const upiId = "nikhil119124-1@oksbi";
-    const name = "Nikhil Kumar";
-    
-    // Sanitize title for the transaction note (some apps fail on special chars)
-    const cleanTitle = title.replace(/[^a-zA-Z0-9 ]/g, "").substring(0, 40);
-    // Unique transaction reference for secure tracking
-    const trRef = "TXN" + Date.now() + Math.floor(Math.random() * 1000);
-    
-    // Updated robust deep link format with merchant code and intent mode
-    const upiUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(name)}&tr=${trRef}&mc=0000&mode=02&am=${formattedAmount}&cu=INR&tn=${encodeURIComponent(cleanTitle)}`;
-    dynamicQR.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(upiUrl)}`;
-    
-    const deepLinkBtn = document.getElementById('upiDeepLinkBtn');
-    if (deepLinkBtn) {
-        deepLinkBtn.href = upiUrl;
-        deepLinkBtn.target = "_top"; // Ensure it breaks out of any constrained context
-    }
-    
-    paymentModal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-    startTimer(300);
-}
-
-function startTimer(duration) {
-    if (timerInterval) clearInterval(timerInterval);
-    let timer = duration;
-    timerInterval = setInterval(function () {
-        const min = parseInt(timer / 60, 10);
-        const sec = parseInt(timer % 60, 10);
-        paymentTimer.textContent = (min < 10 ? "0" + min : min) + ":" + (sec < 10 ? "0" + sec : sec);
-        if (--timer < 0) {
-            clearInterval(timerInterval);
-            paymentTimer.textContent = "EXPIRED";
-            paymentTimer.style.color = "#EF4444";
-            document.getElementById('paymentNotifyForm').querySelectorAll('input, button').forEach(el => el.disabled = true);
-        }
-    }, 1000);
-}
-
-function closePaymentModal() { paymentModal.style.display = 'none'; document.body.style.overflow = ''; if (timerInterval) clearInterval(timerInterval); }
 function openScannerModal() { scannerModal.style.display = 'flex'; document.body.style.overflow = 'hidden'; }
 function closeScannerModal() { scannerModal.style.display = 'none'; document.body.style.overflow = ''; }
 

@@ -1,5 +1,12 @@
 <?php
 final class TenantConnectionManager {
+    private static string $standaloneScope = '';
+
+    public static function workspaceSlug(): string {
+        $configured = getenv('RMS_WORKSPACE');
+        return $configured === false ? self::$standaloneScope : $configured;
+    }
+
     public static function workspacePrefix(): string {
         $workspace = getenv('RMS_WORKSPACE');
         $database = getenv('RMS_DB_NAME');
@@ -13,7 +20,7 @@ final class TenantConnectionManager {
             if (!preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/D', $workspace)) {
                 throw new RuntimeException('Invalid workspace configuration.');
             }
-            if (!preg_match('/^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/D', (string)getenv('RMS_UPI_ID')) ||
+            if (!preg_match('/^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$/D', (string)(getenv('RMS_UPI_PAYEE') ?: getenv('RMS_UPI_ID'))) ||
                 strlen((string)getenv('RMS_PAYMENT_SECRET')) < 32) {
                 throw new RuntimeException('Workspace payment configuration is incomplete.');
             }
@@ -36,6 +43,9 @@ final class TenantConnectionManager {
         if (!$host || !$user || !$database) throw new RuntimeException('Database configuration missing.');
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
         $conn = mysqli_connect($host, $user, $password, $database, $port);
+        if ($workspace === false) {
+            self::$standaloneScope = 'standalone-' . substr(hash('sha256', "$host:$port:$database"), 0, 40);
+        }
         mysqli_set_charset($conn, 'utf8mb4');
         date_default_timezone_set('Asia/Kolkata');
         mysqli_query($conn, "SET time_zone='+05:30'");

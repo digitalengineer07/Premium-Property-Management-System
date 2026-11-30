@@ -9,12 +9,12 @@ define('CURRENCY', '₹');
 if (file_exists(__DIR__ . '/db_credentials.php')) require_once __DIR__ . '/db_credentials.php';
 define('PAYMENT_SECRET_KEY', getenv('RMS_PAYMENT_SECRET') ?: ($dedicatedWorkspace ? '' : ($RMS_PAYMENT_SECRET ?? '')));
 
-define('RMS_UPI_PAYEE', getenv('RMS_UPI_ID') ?: ($dedicatedWorkspace ? '' : 'nikhil119124-1@oksbi'));
+define('RMS_UPI_PAYEE', getenv('RMS_UPI_PAYEE') ?: (getenv('RMS_UPI_ID') ?: ''));
 define('SYSTEM_NAME', 'Rent Manager');
 define('DEFAULT_RATE', 8.00);
 
 // Secret key for automated tasks (Cron Jobs)
-define('CRON_KEY', getenv('RMS_CRON_KEY') ?: ($dedicatedWorkspace ? '' : 'rms_auth_' . md5(HOUSE_NAME . '2024')));
+define('CRON_KEY', getenv('RMS_CRON_KEY') ?: '');
 
 /**
  * Format any number or amount into Indian Currency Format with proper comma grouping
@@ -41,4 +41,11 @@ if (!function_exists('format_inr')) {
         }
         return ($is_negative ? '-' : '') . $int_part . $dec_part;
     }
+}
+
+function rms_app_url(string $path): ?string {
+    $base = rtrim((string)getenv('RMS_APP_URL'), '/');
+    $scheme = getenv('RMS_ENV') === 'production' ? 'https' : 'https?';
+    return preg_match("~^$scheme://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-]+)*$~D", $base)
+        ? $base . $path : null;
 }

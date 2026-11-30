@@ -10,15 +10,14 @@ if (empty($_SESSION['csrf'])) {
 $success = "";
 $error = "";
 
-// Ensure the OTP table exists
-mysqli_query($conn, "CREATE TABLE IF NOT EXISTS password_resets (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    email VARCHAR(100) NOT NULL,
-    otp VARCHAR(6) NOT NULL,
-    expires_at DATETIME NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-)");
-
+$workspace = TenantConnectionManager::workspaceSlug();
+if (isset($_SESSION['reset_step']) && ($_SESSION['reset_workspace'] ?? null) !== $workspace) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        http_response_code(403);
+        exit('Start password recovery in this workspace.');
+    }
+    unset($_SESSION['reset_step'], $_SESSION['reset_user_id'], $_SESSION['reset_request_id'], $_SESSION['reset_grant']);
+}
 $step = $_SESSION['reset_step'] ?? 1;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -37,6 +36,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ? ' AND NOT EXISTS (SELECT 1 FROM resident_enrollment e WHERE e.resident_id=users.id AND e.claimed_at IS NULL)'
         : '';
     if ($step == 1 && isset($_POST['send_otp'])) {
+        unset($_SESSION['reset_user_id'], $_SESSION['reset_request_id'], $_SESSION['reset_grant']);
+        $_SESSION['reset_workspace'] = $workspace;
         $username = trim($_POST['username'] ?? '');
 
         if ($username === '') {
@@ -51,83 +52,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $user = mysqli_fetch_assoc($result);
                 $email = $user['email'];
 
-                if (empty($email)) {
-                    $error = "No email address linked to this account. Contact the administrator.";
-                } else {
-                    $otp = (string)random_int(100000, 999999);
-                    $expires_at = date('Y-m-d H:i:s', strtotime('+15 minutes'));
-
-                    // Remove old otps
-                    $del_stmt = mysqli_prepare($conn, "DELETE FROM password_resets WHERE email = ?");
-                    mysqli_stmt_bind_param($del_stmt, "s", $email);
-                    mysqli_stmt_execute($del_stmt);
-                    mysqli_stmt_close($del_stmt);
-
-                    // Insert new otp
-                    $ins_stmt = mysqli_prepare($conn, "INSERT INTO password_resets (email, otp, expires_at) VALUES (?, ?, ?)");
-                    mysqli_stmt_bind_param($ins_stmt, "sss", $email, $otp, $expires_at);
-                    if (mysqli_stmt_execute($ins_stmt)) {
-                        if (send_password_reset_otp($email, $user['name'] ?: $username, $otp)) {
-                            $_SESSION['reset_step'] = 2;
-                            $_SESSION['reset_email'] = $email;
-                            $_SESSION['reset_user_id'] = $user['id'];
-                            $step = 2;
-                            $success = "Verification code sent to your email!";
-                        } else {
-                            $error = "Failed to send email. Mail server configuration issue.";
-                        }
-                    } else {
-                        $error = "Database error. Could not generate OTP.";
+                if (!empty($email)) {
+                    $id = (int)$user['id'];
+                    try {
+                        $otp = (string)random_int(100000, 999999);
+                        $hash = password_hash($otp, PASSWORD_BCRYPT);
+                        $issue = mysqli_prepare($conn, "INSERT INTO resident_recovery_codes (resident_id,otp_hash,expires_at)
+                            VALUES (?,?,DATE_ADD(NOW(),INTERVAL 15 MINUTE))
+                            ON DUPLICATE KEY UPDATE otp_hash=IF(expires_at<=NOW(),VALUES(otp_hash),otp_hash),
+                            attempts=IF(expires_at<=NOW(),0,attempts),expires_at=IF(expires_at<=NOW(),VALUES(expires_at),expires_at)");
+                        if (!$issue) throw new RuntimeException('Recovery migration required.');
+                        mysqli_stmt_bind_param($issue, 'is', $id, $hash);
+                        if (!mysqli_stmt_execute($issue)) throw new RuntimeException('Unable to issue recovery code.');
+                        if (mysqli_stmt_affected_rows($issue) > 0) send_password_reset_otp($email, $user['name'] ?: $username, $otp);
+                        $issued = accounting_query($conn, "SELECT otp_hash FROM resident_recovery_codes WHERE resident_id=$id")->fetch_row();
+                        $_SESSION['reset_request_id'] = hash('sha256', $issued[0]);
+                        $_SESSION['reset_user_id'] = $id;
+                    } catch (Throwable $failure) {
+                        error_log('Recovery issue failed: ' . $failure->getMessage());
                     }
-                    mysqli_stmt_close($ins_stmt);
                 }
-            } else {
-                $error = "Username not found.";
             }
-            mysqli_stmt_close($stmt);
+            $_SESSION['reset_step'] = $step = 2;
+            $success = 'If recovery is available for this account, a code will arrive by email.';
         }
     } elseif ($step == 2 && isset($_POST['verify_otp'])) {
-        $otp_entered = trim($_POST['otp'] ?? '');
-        $email = $_SESSION['reset_email'];
-
-        if (empty($otp_entered)) {
-            $error = "Please enter the verification code.";
-        } else {
-            $stmt = mysqli_prepare($conn, "SELECT otp, expires_at FROM password_resets WHERE email = ? ORDER BY created_at DESC LIMIT 1");
-            mysqli_stmt_bind_param($stmt, "s", $email);
-            mysqli_stmt_execute($stmt);
-            $res = mysqli_stmt_get_result($stmt);
-
-            if ($res && mysqli_num_rows($res) == 1) {
-                $row = mysqli_fetch_assoc($res);
-                if (strtotime($row['expires_at']) < time()) {
-                    $error = "Verification code has expired. Please request a new one.";
-                    $_SESSION['reset_step'] = 1;
-                    $step = 1;
-                } elseif ($row['otp'] !== $otp_entered) {
-                    $error = "Invalid verification code.";
-                } else {
-                    // Success! Allow password reset
-                    $_SESSION['reset_step'] = 3;
-                    $step = 3;
-                    $success = "Code verified! Please enter your new password.";
-                    
-                    // Clean up OTP
-                    $delete = mysqli_prepare($conn, 'DELETE FROM password_resets WHERE email = ?');
-                    mysqli_stmt_bind_param($delete, 's', $email);
-                    mysqli_stmt_execute($delete);
+        $entered = is_string($_POST['otp'] ?? null) ? trim($_POST['otp']) : '';
+        $id = (int)($_SESSION['reset_user_id'] ?? 0);
+        try {
+            $grant = accounting_atomic($conn, function () use ($conn, $id, $entered, $workspace) {
+                $row = mysqli_fetch_assoc(accounting_query($conn, "SELECT otp_hash,attempts,UNIX_TIMESTAMP(expires_at) AS expiry
+                    FROM resident_recovery_codes WHERE resident_id=$id AND expires_at>NOW() FOR UPDATE"));
+                if (!$row || (int)$row['attempts'] >= 5 ||
+                    hash('sha256', $row['otp_hash']) !== ($_SESSION['reset_request_id'] ?? null)) return null;
+                if (!preg_match('/^[0-9]{6}$/D', $entered) || !password_verify($entered, $row['otp_hash'])) {
+                    accounting_query($conn, "UPDATE resident_recovery_codes SET attempts=attempts+1 WHERE resident_id=$id");
+                    return null;
                 }
+                $grant = ['workspace_slug'=>$workspace, 'resident_id'=>$id, 'request_id'=>$_SESSION['reset_request_id'],
+                    'expires_at'=>(int)$row['expiry'], 'token'=>bin2hex(random_bytes(32))];
+                $verifier = auth_recovery_verifier($grant);
+                $stmt = $conn->prepare('UPDATE resident_recovery_codes SET otp_hash=?, attempts=5 WHERE resident_id=?');
+                $stmt->bind_param('si', $verifier, $id);
+                if (!$stmt->execute() || $stmt->affected_rows !== 1) throw new RuntimeException('Unable to issue recovery grant.');
+                return $grant;
+            });
+            if ($grant !== null) {
+                $_SESSION['reset_step'] = $step = 3;
+                $_SESSION['reset_grant'] = $grant;
+                $success = 'Code verified. Enter your new password.';
             } else {
-                $error = "Invalid request or code expired.";
-                $_SESSION['reset_step'] = 1;
-                $step = 1;
+                $error = 'Invalid or expired verification code.';
             }
-            mysqli_stmt_close($stmt);
+        } catch (Throwable $failure) {
+            error_log('Recovery verification failed: ' . $failure->getMessage());
+            $error = 'Invalid or expired verification code.';
         }
     } elseif ($step == 3 && isset($_POST['reset_password'])) {
         $new_password = $_POST['new_password'] ?? '';
         $confirm_password = $_POST['confirm_password'] ?? '';
-        $user_id = $_SESSION['reset_user_id'];
+        $user_id = (int)($_SESSION['reset_user_id'] ?? 0);
+        $grant = $_SESSION['reset_grant'] ?? null;
+        if (!$user_id || !is_array($grant) || $grant['expires_at'] <= time()) {
+            unset($_SESSION['reset_step'], $_SESSION['reset_user_id'], $_SESSION['reset_grant'], $_SESSION['reset_request_id']);
+            header('Location: forgot-password.php', true, 303);
+            exit;
+        }
 
         if ($new_password === '' || $confirm_password === '') {
             $error = "Please fill in all fields.";
@@ -138,7 +128,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $hashed_new = auth_new_password($new_password);
-                accounting_atomic($conn, function () use ($conn, $claimedAccount, $user_id, $hashed_new) {
+                accounting_atomic($conn, function () use ($conn, $claimedAccount, $user_id, $hashed_new, $grant) {
+                    auth_consume_recovery_grant($conn, $grant, $user_id);
                     $update_stmt = mysqli_prepare($conn, "UPDATE users SET password=?,must_change_password=0 WHERE id=? AND status='active'" . $claimedAccount);
                     if (!$update_stmt) throw new RuntimeException('Unable to prepare password recovery.');
                     mysqli_stmt_bind_param($update_stmt, 'si', $hashed_new, $user_id);
@@ -151,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $success = "Password updated successfully! You can now log in.";
                 unset($_SESSION['reset_step']);
                 unset($_SESSION['reset_email']);
-                unset($_SESSION['reset_user_id']);
+                unset($_SESSION['reset_user_id'], $_SESSION['reset_request_id'], $_SESSION['reset_grant']);
                 $step = 4; // Complete state
             } catch (InvalidArgumentException $failure) {
                 $error = $failure->getMessage();
@@ -163,7 +154,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (isset($_POST['cancel'])) {
          unset($_SESSION['reset_step']);
          unset($_SESSION['reset_email']);
-         unset($_SESSION['reset_user_id']);
+         unset($_SESSION['reset_user_id'], $_SESSION['reset_request_id'], $_SESSION['reset_grant']);
          header("Location: login.php");
          exit;
     }
@@ -229,7 +220,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     
                 <?php elseif ($step == 2): ?>
                     <div style="text-align: center; margin-bottom: 24px;">
-                        <p style="font-size: 14px; color: var(--text-main); font-weight: 500;">Code sent to: <span style="font-weight: 700; color: #6366f1;"><?php echo htmlspecialchars($_SESSION['reset_email']); ?></span></p>
+                        <p style="font-size: 14px; color: var(--text-main); font-weight: 500;">Check the email address associated with your account.</p>
                     </div>
                     
                     <input type="hidden" name="otp" id="hiddenOtp" required>

@@ -386,7 +386,7 @@ function send_announcement_email($to_email, $renter_name, $announcement_title, $
 /**
  * Sends a welcome email to a new renter.
  */
-function send_welcome_email($to_email, $renter_name, $user_id = 0, $username = '', $password = '') {
+function send_welcome_email($to_email, $renter_name, $username = '') {
     if (empty($to_email)) return false;
 
     $mail = get_phpmailer_instance();
@@ -397,9 +397,8 @@ function send_welcome_email($to_email, $renter_name, $user_id = 0, $username = '
         $mail->Subject = "Welcome to Madhav Kunj - Your Resident Guide & Access";
         $mail->isHTML(true);
 
-        $guide_link = "https://succorkart.in/onboarding-guide.php?id=" . $user_id . "&pass=" . urlencode($password);
-        $login_link = "https://succorkart.in/login.php";
-
+        $activate = rms_app_url('/activate-account.php');
+        $setupButton = $activate ? "<a href='" . htmlspecialchars($activate, ENT_QUOTES, 'UTF-8') . "' class='btn'>Set up account</a>" : '';
         $message = "
         <html>
         <head>
@@ -428,19 +427,17 @@ function send_welcome_email($to_email, $renter_name, $user_id = 0, $username = '
                     <p>Welcome to Madhav Kunj! We have created an account for you on our resident portal where you can manage your tenancy digitally.</p>
                     
                     <div class='cred-box'>
-                        <p style='margin: 0 0 10px 0; font-weight: 700; color: #065F46;'>Your Temporary Login Details:</p>
+                        <p style='margin: 0 0 10px 0; font-weight: 700; color: #065F46;'>Your Resident Username:</p>
                         <p style='margin: 0;'>Username: <span class='cred-item'>" . htmlspecialchars($username) . "</span></p>
-                        <p style='margin: 5px 0 0 0;'>Password: <span class='cred-item'>" . htmlspecialchars($password) . "</span></p>
                     </div>
 
                     <div class='info-box'>
-                        <p style='margin-top:0; font-weight:700; color:#10B981;'>Your Personalized Resident Guide</p>
-                        <p style='font-size: 14px; color: #334155; margin-bottom: 0;'>We have generated a personalized Resident Handbook for you. It contains everything you need to know about paying rent, raising tickets, and community guidelines.</p>
+                        <p style='margin-top:0; font-weight:700; color:#10B981;'>Activate Your Account</p>
+                        <p style='font-size: 14px; color: #334155; margin-bottom: 0;'>Ask your landlord for your private one-time invite to set your password.</p>
                     </div>
                     
                     <div style='text-align: center; margin-top: 30px;'>
-                        <a href='" . $guide_link . "' class='btn'>View & Download Guide</a>
-                        <a href='" . $login_link . "' class='btn-outline'>Log In to Portal</a>
+                        " . $setupButton . "
                     </div>
                 </div>
                 <div class='footer'>
@@ -453,7 +450,7 @@ function send_welcome_email($to_email, $renter_name, $user_id = 0, $username = '
         ";
 
         $mail->Body = $message;
-        $mail->AltBody = "Hi $renter_name, Welcome to Madhav Kunj! Login with Username: $username and Password: $password. View your Resident Guide at: $guide_link";
+        $mail->AltBody = "Hi $renter_name. Your username is $username. Ask your landlord for a private invite to set your password. " . ($activate ?? '');
 
         return $mail->send();
     } catch (Exception $e) {

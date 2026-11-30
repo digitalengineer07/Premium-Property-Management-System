@@ -4,7 +4,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
-import axios, { serverUrl, selectWorkspace, endSession } from '../api';
+import axios, { profileImageSource, serverUrl, selectWorkspace, endSession } from '../api';
 
 const { width } = Dimensions.get('window');
 
@@ -248,7 +248,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
           <View style={styles.profileCard}>
               <View style={styles.profileImageContainer}>
                 <Image 
-                  source={{ uri: profile.profile_pic ? `${serverUrl()}/${profile.profile_pic}` : 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
+                  source={profileImageSource(profile.profile_pic) || { uri: 'https://images.unsplash.com/photo-1599566150163-29194dcaad36?auto=format&fit=facearea&facepad=2&w=100&h=100&q=80' }}
                   style={styles.profilePic} 
                 />
                 <TouchableOpacity style={styles.editPicBtn}>

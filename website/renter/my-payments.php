@@ -160,9 +160,15 @@ if ($ann_check_q) {
 
 // Handle Rejection Dismissal
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_rejection'])) {
+    if (!verifyCsrfToken($_POST['csrf'] ?? null)) {
+        http_response_code(403);
+        exit;
+    }
     $dismiss_id = (int)$_POST['dismiss_id'];
     try { @mysqli_query($conn, "ALTER TABLE payment_notifications ADD COLUMN is_dismissed TINYINT(1) DEFAULT 0"); } catch (Exception $e) {}
-    mysqli_query($conn, "UPDATE payment_notifications SET is_dismissed = 1 WHERE id = $dismiss_id AND user_id = $user_id");
+    $owned = mysqli_query($conn, "SELECT 1 FROM payment_notifications WHERE id=$dismiss_id AND user_id=$user_id AND status='Rejected'");
+    if (!$owned || !mysqli_num_rows($owned)) { http_response_code(404); exit; }
+    mysqli_query($conn, "UPDATE payment_notifications SET is_dismissed=1 WHERE id=$dismiss_id AND user_id=$user_id AND status='Rejected'");
     header("Location: dashboard.php");
     exit;
 }
@@ -1150,6 +1156,16 @@ $show_banner = ($is_late && !empty($overdue_list));
         }
 
         function dismissNotification(id, el) {
+            const rejected = /^rej_([0-9]+)$/.exec(id);
+            if (rejected) {
+                const body = new URLSearchParams({
+                    dismiss_rejection: '1',
+                    dismiss_id: rejected[1],
+                    csrf: <?= json_encode(getCsrfToken()) ?>
+                });
+                fetch(window.location.pathname, { method: 'POST', body }).catch(() => {});
+            }
+
             let item = el.closest('.notif-item');
             if (item) {
                 item.style.height = item.offsetHeight + 'px';

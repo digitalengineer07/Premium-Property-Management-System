@@ -30,23 +30,27 @@ $bill = mysqli_fetch_assoc($res);
 mysqli_stmt_close($stmt);
 
 if (!$bill) {
+    http_response_code(404);
     die("Bill not found or access denied.");
 }
 
-// Calculate Payments
-$pay_q = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as total_paid FROM payments WHERE bill_type IN ('electricity', 'elec_rent') AND bill_id = $bill_id");
-$pay_res = mysqli_fetch_assoc($pay_q);
-$amount_paid = (float)($pay_res['total_paid'] ?? 0);
+require_once __DIR__ . '/../backend/includes/accounting_store.php';
+$paidPaise = accounting_bill_paid($conn, (int)$user_id, 'electricity', $bill_id);
+$totalPaise = accounting_paise($bill['total_amount']);
+$remainingPaise = max(0, $totalPaise - $paidPaise);
+$total_payable = accounting_decimal($totalPaise);
+$amount_paid = accounting_decimal($paidPaise);
+$remaining_amount = accounting_decimal($remainingPaise);
+$paymentUri = $remainingPaise > 0 && RMS_UPI_PAYEE !== '' ? 'upi://pay?' . http_build_query([
+    'pa' => RMS_UPI_PAYEE, 'pn' => HOUSE_NAME . ' Residence',
+    'cu' => 'INR', 'am' => $remaining_amount,
+], '', '&', PHP_QUERY_RFC3986) : null;
 
-$total_payable = (float)$bill['amount'] + (float)$bill['rent_amount'] + (float)$bill['maintenance'] + (float)$bill['dues'] + (float)$bill['extra_charges'];
-$remaining_amount = max(0, $total_payable - $amount_paid);
-
-$status = $bill['status']; 
-if (strtolower($status) === 'paid' || $remaining_amount <= 0) {
+if ($remainingPaise === 0) {
     $status = 'Paid';
     $status_color = '#10B981'; // Green
     $status_bg = '#D1FAE5';
-} elseif (strtolower($status) === 'partial' || ($amount_paid > 0 && $remaining_amount > 0)) {
+} elseif ($paidPaise > 0) {
     $status = 'Partial';
     $status_color = '#F59E0B'; // Orange
     $status_bg = '#FEF3C7';
@@ -1043,14 +1047,14 @@ $email = $bill['email'] ?? 'renter@example.com';
 
             <!-- Bottom Section -->
             <div class="bottom-section">
+                <?php if ($paymentUri !== null): ?>
                 <div class="payment-info" id="payment-qr-section">
                     <div class="section-title"><i class='bx bx-wallet-alt'></i> Payment Information</div>
                     <div class="qr-section" style="justify-content: center; text-align: center; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0;">
                         
                         <div style="background: linear-gradient(135deg, #4F46E5, #9333EA); padding: 2px; border-radius: 14px; box-shadow: 0 8px 20px rgba(79, 70, 229, 0.15);">
                             <div style="background: white; padding: 10px; border-radius: 12px; display: inline-block;">
-                                <?php $upi_data = urlencode("upi://pay?pa=" . rawurlencode(RMS_UPI_PAYEE) . "&pn=" . rawurlencode(HOUSE_NAME . " Residence") . "&cu=INR&am=" . $total_payable); ?>
-                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=<?php echo $upi_data; ?>" alt="UPI QR Code" style="display: block; border-radius: 6px; max-width: 100%; height: auto;">
+                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=<?php echo rawurlencode($paymentUri); ?>" alt="UPI QR Code" style="display: block; border-radius: 6px; max-width: 100%; height: auto;">
                             </div>
                         </div>
 
@@ -1066,6 +1070,7 @@ $email = $bill['email'] ?? 'renter@example.com';
                     <p class="qr-note">Note: After payment, please upload screenshot or enter UTR number for verification.</p>
                 </div>
 
+                <?php endif; ?>
                 <div class="bill-summary">
                     <div class="section-title"><i class='bx bx-receipt'></i> Bill Summary</div>
                     <div class="summary-list">
@@ -1133,8 +1138,8 @@ $email = $bill['email'] ?? 'renter@example.com';
             <div class="actions-bar">
                 <button class="btn btn-outline" onclick="window.print()"><i class='bx bx-download'></i> Download PDF</button>
                 <button class="btn btn-outline" onclick="shareBill()"><i class='bx bx-share-alt'></i> Share Bill</button>
-                <?php if ($remaining_amount > 0): ?>
-                <button class="btn btn-primary" onclick="payNow()"><i class='bx bx-credit-card'></i> Pay Now</button>
+                <?php if ($paymentUri !== null): ?>
+                <button class="btn btn-primary" data-upi="<?= htmlspecialchars($paymentUri, ENT_QUOTES, 'UTF-8') ?>" onclick="payNow(this.dataset.upi)"><i class='bx bx-credit-card'></i> Pay Now</button>
                 <?php else: ?>
                 <button class="btn btn-primary" style="background:var(--success);"><i class='bx bx-check-circle'></i> Paid Successfully</button>
                 <?php endif; ?>
@@ -1162,11 +1167,11 @@ $email = $bill['email'] ?? 'renter@example.com';
             }
         }
 
-        function payNow() {
+        function payNow(uri) {
             const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
             if (isMobile) {
                 // Try to open UPI app directly
-                window.location.href = "upi://pay?pa=<?= rawurlencode(RMS_UPI_PAYEE) ?>&pn=<?php echo urlencode(HOUSE_NAME . ' Residence'); ?>&cu=INR&am=<?php echo $total_payable; ?>";
+                window.location.href = uri;
                 
                 // Fallback scroll after a tiny delay in case UPI intent fails
                 setTimeout(() => {

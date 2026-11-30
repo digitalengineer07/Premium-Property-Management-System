@@ -47,20 +47,27 @@ if ($type === 'aadhaar') {
     exit;
 }
 
-/* sanitize path: must be inside project and start with uploads/ */
-$rel = str_replace(['../','./'], '', $rel);
-$full = __DIR__ . "/../" . $rel;
-if (!file_exists($full)) { header("HTTP/1.1 404 Not Found"); exit; }
+$uploadsRoot = realpath(__DIR__ . '/../uploads');
+$full = realpath(__DIR__ . '/../' . $rel);
+if (!$uploadsRoot || !$full || !str_starts_with($full, $uploadsRoot . DIRECTORY_SEPARATOR) || !is_file($full)) {
+    http_response_code(404);
+    exit('Document not found.');
+}
 
 /* log admin viewing */
 logAction($conn, "admin", $_SESSION['admin_id'], $logLabel);
 
 /* serve file with correct headers */
 $mime = mime_content_type($full);
-$basename = basename($full);
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: private, no-store');
+if (!in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], true)) {
+    http_response_code(415);
+    exit;
+}
 header('Content-Description: File Transfer');
 header('Content-Type: ' . $mime);
-header('Content-Disposition: inline; filename="' . $basename . '"');
+header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode(basename($full)));
 header('Content-Length: ' . filesize($full));
 readfile($full);
 exit;

@@ -69,6 +69,40 @@ function accounting_validate_bill($conn, int $user, array $input, ?array $invoic
     return ['units'=>$units, 'rent_month'=>$rentMonth, 'values'=>array_map('accounting_decimal', $values)];
 }
 
+// Called after validation, inside the bill-generation transaction.
+function accounting_post_generated_bill($conn, int $user, string $month, string $issueDate,
+    int $previous, int $current, array $validated, string $description, string $invoiceReference,
+    array $meterScreenshots = [null, null, null]): int {
+    require_once __DIR__ . '/allocate_payment.php';
+    $units = $validated['units'];
+    $values = $validated['values'];
+    $rentMonth = accounting_month($validated['rent_month']);
+    [$screenshot, $original, $thumbnail] = $meterScreenshots;
+    $stmt = mysqli_prepare($conn, "INSERT INTO electricity (
+        user_id,month,payment_date,units,previous_reading,current_reading,
+        units_consumed,rate_per_unit,amount,rent_amount,maintenance,dues,total_amount,
+        meter_screenshot,meter_screenshot_orig,meter_screenshot_thumb,status,created_at,due_date,
+        extra_charges,extra_charges_desc,bill_invoice_id,rent_month
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Due',NOW(),DATE_ADD(?,INTERVAL 10 DAY),?,?,?,?)");
+    if (!$stmt) throw new RuntimeException('Unable to prepare invoice.');
+    mysqli_stmt_bind_param($stmt, 'issiiiissssssssssssss',
+        $user, $month, $issueDate, $units, $previous, $current, $units,
+        $values['rate_per_unit'], $values['amount'], $values['rent_amount'], $values['maintenance'],
+        $values['dues'], $values['total_amount'], $screenshot, $original, $thumbnail, $issueDate,
+        $values['extra_charges'], $description, $invoiceReference, $rentMonth);
+    if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to save invoice.');
+    $bill = mysqli_insert_id($conn);
+    mysqli_stmt_close($stmt);
+    recalculate_bill_status($conn, 'electricity', $bill);
+
+    $wallet = mysqli_fetch_assoc(accounting_query($conn, "SELECT advance_payment FROM users WHERE id=$user"))['advance_payment'];
+    if (accounting_paise($wallet) > 0) {
+        $reference = 'SYS_ADV_' . strtoupper(bin2hex(random_bytes(6)));
+        allocate_bulk_payment($conn, $user, $wallet, 'Advance Wallet Auto-Deduction', $reference, $reference, null, true);
+    }
+    return $bill;
+}
+
 function accounting_update_bill($conn, int $id, int $user, array $input, ?string $file = null): void {
     require_once __DIR__ . '/allocate_payment.php';
     accounting_atomic($conn, function () use ($conn, $id, $user, $input, $file) {

@@ -27,5 +27,21 @@ foreach (['advance'=>'20000','arrears'=>'10000'] as $mode=>$amount) {
     accounting_onboarding($conn,$id,$amount,'Cash','fixture-'.$username,'fixture-'.$username);
     $residents[$mode]=['id'=>$id,'username'=>$username];
 }
-file_put_contents(__DIR__.'/../.rollout-backups/http-fixture.json',json_encode(['admin'=>$admin,'password'=>$password,'residents'=>$residents]));
+$paymentUsername = 'rollout_balance_' . $suffix;
+$stmt = $conn->prepare("INSERT INTO users(username,password,name,room_no,fixed_rent,fixed_maintenance,security_deposit,
+    joining_date,base_reading,status,must_change_password,rent_billing_mode)
+    VALUES(?,?,'Payment Fixture',9903,100,0,0,'2026-01-01',0,'active',0,'arrears')");
+$stmt->bind_param('ss', $paymentUsername, $hash);
+if (!$stmt->execute()) throw new RuntimeException('Cannot create payment fixture.');
+$paymentResident = ['username'=>$paymentUsername, 'id'=>$conn->insert_id];
+$securityResident = $residents['arrears']['id'];
+$profileFile = "rms-test-$suffix.png";
+$profiles = __DIR__ . '/../website/uploads/profiles';
+if (!is_dir($profiles) && !mkdir($profiles, 0770, true)) throw new RuntimeException('Cannot create test profile folder.');
+file_put_contents($profiles . '/' . $profileFile, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQIHWP4DwABAQEAG7buVgAAAABJRU5ErkJggg=='));
+accounting_query($conn, "UPDATE users SET profile_pic='uploads/profiles/$profileFile', electricity_document='uploads/profiles/$profileFile' WHERE id=$securityResident");
+accounting_query($conn, "INSERT INTO payment_notifications(user_id,bill_type,bill_id,amount,transaction_id,month,payment_method,sys_tx_id,status)
+    VALUES($securityResident,'total',0,'1.00','test-rejected-$suffix','Total Balance','UPI','test-rejected-$suffix','Rejected')");
+$security = ['profile'=>$profileFile,'dismiss_id'=>mysqli_insert_id($conn)];
+file_put_contents(__DIR__.'/../.rollout-backups/http-fixture.json',json_encode(['payment_resident'=>$paymentResident,'admin'=>$admin,'password'=>$password,'residents'=>$residents,'security'=>$security]));
 echo "Synthetic HTTP fixtures created only in renter_rollout_test.\n";

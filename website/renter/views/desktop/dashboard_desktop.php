@@ -146,7 +146,7 @@
                     <p>It's the <?php echo date('jS'); ?> of the month. Your bills for <?php echo implode(', ', array_unique($overdue_list)); ?> are still pending.<br>Please clear them to avoid service interruptions.</p>
                 </div>
             </div>
-            <button onclick="openPaymentModal(<?php echo max(0, (float)$total_due); ?>, 'Total Outstanding Balance', 'total')" class="btn-pay-now">
+            <button onclick="openPaymentModal('<?= $total_due ?>', 'Total Outstanding Balance', 'total')" class="btn-pay-now">
                 Pay Now <i class='bx bx-right-arrow-alt'></i>
             </button>
             <i class='bx bxs-calendar reminder-bg-art'></i>
@@ -164,7 +164,7 @@
                     <p>Please clear your initial Security Deposit and/or Advance Rent to complete your onboarding process.</p>
                 </div>
             </div>
-            <button onclick="openPaymentModal(<?php echo (float)$onboarding_due; ?>, 'Onboarding Security & Advance', 'onboarding')" class="btn-pay-now">
+            <button onclick="openPaymentModal('<?= $onboarding_due ?>', 'Onboarding Security & Advance', 'onboarding')" class="btn-pay-now">
                 Pay ₹<?php echo format_inr($onboarding_due); ?> <i class='bx bx-right-arrow-alt'></i>
             </button>
             <i class='bx bx-shield-quarter reminder-bg-art'></i>
@@ -188,7 +188,7 @@
                     <?php else: ?>
                         <div class="kpi-tag success"><i class='bx bx-check-circle'></i> All Clear</div>
                     <?php endif; ?>
-                    <button class="btn-pay-now-trigger" onclick="openPaymentModal(<?php echo max(0, (float)$total_due); ?>, 'Total Outstanding Balance', 'total')" style="display:none;"></button>
+                    <button class="btn-pay-now-trigger" onclick="openPaymentModal('<?= $total_due ?>', 'Total Outstanding Balance', 'total')" style="display:none;"></button>
                 </div>
                 <svg class="kpi-sparkline <?php echo $total_due > 0 ? 'red' : 'green'; ?>" viewBox="0 0 100 40" preserveAspectRatio="none">
                     <defs>
@@ -361,7 +361,7 @@
                 </div>
                 <div class="quick-actions-grid">
                     <?php if ($total_due > 0): ?>
-                    <a href="#" class="action-card" onclick="openPaymentModal(<?php echo (float)$total_due; ?>, '<?php echo $elec_due > 0 ? "Rent + Main. + Electricity" : "Rent + Main."; ?>', 'total'); return false;">
+                    <a href="#" class="action-card" onclick="openPaymentModal('<?= $total_due ?>', '<?php echo $elec_due > 0 ? "Rent + Main. + Electricity" : "Rent + Main."; ?>', 'total'); return false;">
                         <div class="action-icon"><i class='bx bx-credit-card-alt'></i></div>
                         <h4>Pay Dues</h4>
                         <p>Make secure payments</p>

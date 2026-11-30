@@ -363,7 +363,7 @@ $admin_user = s($_SESSION['admin']);
                                 <a href="update-electricity.php?user_id=<?php echo $r['user_id'] ?? 0; ?>&id=<?php echo $r['id']; ?>" class="btn-outline" style="padding: 4px 8px; font-size: 11px; height: auto;"><i class='bx bx-edit'></i></a>
                                 <?php if($r['status'] != 'Paid'): ?>
                                     <form method="post" action="delete-bill.php" style="display:inline-flex; margin:0;"><input type="hidden" name="id" value="<?php echo $r['id']; ?>"><input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>"><button type="submit" aria-label="Delete" class="btn-outline" style="padding: 4px 8px; font-size: 11px; color: #EF4444; border-color: #FCA5A5; height: auto;" onclick="return confirm('Delete this utility bill completely?');"><i class="bx bx-trash"></i></button></form>
-                                    <button onclick="openPaymentModal(<?php echo $r['id']; ?>, <?php echo $r['amount']; ?>, '<?php echo addslashes($r['month']); ?>', '<?php echo addslashes($r['name']); ?>')" class="btn-primary" style="padding: 4px 8px; font-size: 11px; height: auto; white-space: nowrap;">Mark Paid</button>
+                                    <button data-id="<?= htmlspecialchars((string)$r['id'], ENT_QUOTES, 'UTF-8') ?>" data-amount="<?= htmlspecialchars((string)$r['amount'], ENT_QUOTES, 'UTF-8') ?>" data-month="<?= htmlspecialchars((string)$r['month'], ENT_QUOTES, 'UTF-8') ?>" data-name="<?= htmlspecialchars((string)$r['name'], ENT_QUOTES, 'UTF-8') ?>" data-mark-paid class="btn-primary" style="padding: 4px 8px; font-size: 11px; height: auto; white-space: nowrap;">Mark Paid</button>
                                 <?php endif; ?>
                             </div>
                         </td>
@@ -554,6 +554,11 @@ $admin_user = s($_SESSION['admin']);
         }
     }
 
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-mark-paid]');
+        if (button) openPaymentModal(button.dataset.id, button.dataset.amount, button.dataset.month, button.dataset.name);
+    });
+
     function openPaymentModal(id, amount, month, name) {
         document.getElementById('paymentBillId').value = id;
         document.getElementById('paymentBillAmount').value = amount;
@@ -626,7 +631,9 @@ $admin_user = s($_SESSION['admin']);
             trigger.className = 'custom-select__trigger';
             
             const selectedOption = select.options[select.selectedIndex];
-            trigger.innerHTML = `<span>${selectedOption ? selectedOption.text : ''}</span>`;
+            const triggerLabel = document.createElement('span');
+            triggerLabel.textContent = selectedOption ? selectedOption.text : '';
+            trigger.appendChild(triggerLabel);
             
             const optionsList = document.createElement('div');
             optionsList.className = 'custom-options';
@@ -641,7 +648,7 @@ $admin_user = s($_SESSION['admin']);
                     e.stopPropagation();
                     optionsList.querySelectorAll('.custom-option').forEach(el => el.classList.remove('selected'));
                     this.classList.add('selected');
-                    trigger.querySelector('span').textContent = this.textContent;
+                    triggerLabel.textContent = this.textContent;
                     select.value = this.dataset.value;
                     customSelect.classList.remove('open');
                 });

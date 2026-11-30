@@ -94,6 +94,13 @@ export function serverUrl(path = '') {
   return base + path;
 }
 
+export function profileImageSource(path) {
+  if (!/^uploads\/profiles\/[A-Za-z0-9_. -]+\.(?:jpe?g|png|webp)$/i.test(path || '')) return undefined;
+  const uri = serverUrl('/uploads/profiles/' + encodeURIComponent(path.split('/').pop()));
+  const token = session?.apiRoot === serverUrl('/api/') ? session.token : null;
+  return token ? { uri, headers: { Authorization: 'Bearer ' + token } } : undefined;
+}
+
 export function setSession(result) {
   session = result?.token ? {
     token: result.token,

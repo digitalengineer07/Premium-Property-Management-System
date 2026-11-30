@@ -211,6 +211,15 @@ function accounting_onboarding($conn, int $user, $amount, string $mode, string $
     });
 }
 
+function accounting_reversal_legs(array $payment): array {
+    $legs = [[$payment['bill_type'], (int)$payment['bill_id'], $payment['month'], -accounting_applied($payment)]];
+    if (($payment['adjustment_type'] ?? '') === 'extra') {
+        $extra = accounting_paise($payment['adjustment_amount'] ?? 0);
+        if ($extra > 0) $legs[] = ['advance', 0, 'Advance', -$extra];
+    }
+    return $legs;
+}
+
 function accounting_reverse_receipt($conn, int $paymentId, string $reason): void {
     if (trim($reason) === '') throw new InvalidArgumentException('A reversal reason is required.');
     accounting_atomic($conn, function () use ($conn, $paymentId, $reason) {
@@ -236,11 +245,8 @@ function accounting_reverse_receipt($conn, int $paymentId, string $reason): void
         mysqli_stmt_bind_param($stmt, 'sss', $original, $reverse, $reason);
         if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Cannot record reversal.');
         foreach ($rows as $payment) {
-            $amount = accounting_applied($payment);
-            accounting_post($conn, $user, $payment['bill_type'], (int)$payment['bill_id'], $payment['month'], -$amount, 'Reversal', -$amount, $original, $reverse);
-            if (($payment['adjustment_type'] ?? '') === 'extra' && accounting_paise($payment['adjustment_amount'] ?? 0) > 0) {
-                $excess = accounting_paise($payment['adjustment_amount']);
-                accounting_post($conn, $user, 'advance', 0, 'Advance', -$excess, 'Reversal', -$excess, $original, $reverse);
+            foreach (accounting_reversal_legs($payment) as [$type, $billId, $month, $amount]) {
+                accounting_post($conn, $user, $type, $billId, $month, $amount, 'Reversal', $amount, $original, $reverse);
             }
             if (in_array($payment['bill_type'], ['rent','electricity','elec_rent'], true) && (int)$payment['bill_id'] > 0) recalculate_bill_status($conn, $payment['bill_type'], $payment['bill_id']);
         }

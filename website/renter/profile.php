@@ -9,6 +9,8 @@ if (!isset($_SESSION['user_id'])) {
     exit;
 }
 $user_id = (int) $_SESSION['user_id'];
+if (isset($_GET['user_id']) && (string)$user_id !== $_GET['user_id']) { http_response_code(404); exit; }
+
 require_once "fetch_notifications.php";
 
 /* CSRF */

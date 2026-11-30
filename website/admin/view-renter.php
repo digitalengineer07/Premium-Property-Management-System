@@ -270,7 +270,7 @@ $admin_user = s($_SESSION['admin'] ?? '');
                         <?php if (!$is_fully_paid && $sec_target > 0): ?>
                         <button onclick="openPaymentModal('security_deposit', <?php echo (int)$user['id']; ?>, <?php echo number_format($sec_due, 2, '.', ''); ?>, 'Security Deposit'); document.getElementById('moreDropdown').style.display='none';" style="padding: 12px 16px; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); font-size: 13px; color: #F59E0B; cursor: pointer; display: flex; align-items: center; gap: 8px;"><i class='bx bx-shield-plus' style="font-size: 16px; color: #F59E0B;"></i> Record Deposit</button>
                         <?php endif; ?>
-                        <button onclick="resetPassword(<?php echo $user['id']; ?>, '<?php echo addslashes($user['name']); ?>'); document.getElementById('moreDropdown').style.display='none';" style="padding: 12px 16px; text-align: left; background: none; border: none; font-size: 13px; color: #EF4444; cursor: pointer; display: flex; align-items: center; gap: 8px;"><i class='bx bx-lock-alt' style="font-size: 16px;"></i> Password</button>
+                        <button id="resetResidentPassword" data-resident-id="<?= (int)$user['id'] ?>" data-resident-name="<?= htmlspecialchars($user['name'], ENT_QUOTES, 'UTF-8') ?>" style="padding: 12px 16px; text-align: left; background: none; border: none; font-size: 13px; color: #EF4444; cursor: pointer; display: flex; align-items: center; gap: 8px;"><i class='bx bx-lock-alt' style="font-size: 16px;"></i> Password</button>
                     </div>
                 </div>
             </div>
@@ -878,6 +878,11 @@ $admin_user = s($_SESSION['admin'] ?? '');
 
 <script>
     let currentResetId = null;
+
+    document.getElementById('resetResidentPassword')?.addEventListener('click', function () {
+        resetPassword(Number(this.dataset.residentId), this.dataset.residentName);
+        document.getElementById('moreDropdown').style.display = 'none';
+    });
 
     function resetPassword(id, name) {
         currentResetId = id;

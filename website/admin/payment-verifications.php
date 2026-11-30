@@ -800,7 +800,7 @@ include "sidebar.php";
                             <div class="pv-utr-text" style="margin-bottom:4px;">
                                 <?php echo !empty($n['transaction_id']) ? s($n['transaction_id']) : 'No UTR (Cash)'; ?> 
                                 <?php if(!empty($n['transaction_id'])): ?>
-                                    <i class='bx bx-copy' title="Copy UTR" onclick="navigator.clipboard.writeText('<?php echo s($n['transaction_id']); ?>'); alert('UTR Copied!');"></i>
+                                    <i class='bx bx-copy' title="Copy UTR" data-copy-reference="<?= htmlspecialchars($n['transaction_id'] ?? '', ENT_QUOTES, 'UTF-8') ?>"></i>
                                 <?php endif; ?>
                             </div>
                             <?php if(!empty($n['sys_tx_id'])): ?>
@@ -956,6 +956,17 @@ include "sidebar.php";
             sessionStorage.setItem(scrollKey, window.scrollY);
         });
     });
+</script>
+<script>
+document.addEventListener('click', async event => {
+    const icon = event.target.closest('[data-copy-reference]');
+    if (icon) {
+        try {
+            await navigator.clipboard.writeText(icon.dataset.copyReference);
+            alert('UTR Copied!');
+        } catch { alert('Unable to copy UTR.'); }
+    }
+});
 </script>
 </body>
 </html>

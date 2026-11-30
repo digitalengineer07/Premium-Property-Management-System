@@ -9,7 +9,11 @@ if (!isset($_SESSION['admin'])) {
     exit;
 }
 
-require_once __DIR__ . '/allocate_payment.php';
+require_once __DIR__ . '/../backend/includes/AccountingReconciler.php';
+function ledger_inr(int $paise): string {
+    [$whole, $fraction] = explode('.', AccountingReconciler::fromPaise($paise));
+    return preg_replace('/\B(?=(?:\d{2})*\d{3}$)/', ',', $whole) . '.' . $fraction;
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!verifyCsrfToken($_POST['csrf'] ?? '')) throw new RuntimeException('Security validation failed.');
@@ -62,8 +66,29 @@ $kpi_dues = 0;
 $kpi_pending_approvals = 0;
 
 $records = [];
+$audits = [];
+$auditWarnings = [];
 while ($row = mysqli_fetch_assoc($res)) {
-    $bill_amt = (float)$row['total_amount'];
+    $uid = (int)$row['user_id'];
+    if (!array_key_exists($uid, $audits)) {
+        try {
+            $audit = AccountingReconciler::reconcileRenter($conn, $uid);
+            foreach ($audit['signature_issues'] as $issue) {
+                $auditWarnings[] = "Room {$row['room_no']} · payment #{$issue['payment_id']} · receipt signature could not be verified.";
+            }
+            foreach ($audit['mismatches'] as $issue) {
+                $source = isset($issue['bill_id']) ? $issue['bill_type'] . ' #' . $issue['bill_id'] : ($issue['reference'] ?? 'account');
+                $auditWarnings[] = "Room {$row['room_no']} · $source · {$issue['field']} (" .
+                    $issue['drift_paise'] . ' paise)' . (isset($issue['expected']) ? " · {$issue['stored']} → {$issue['expected']}" : '');
+            }
+            $audits[$uid] = $audit['invoices'];
+        } catch (Throwable $error) {
+            error_log('Ledger reconciliation: ' . $error->getMessage());
+            $auditWarnings[] = "Room {$row['room_no']} · reconciliation unavailable.";
+            $audits[$uid] = [];
+        }
+    }
+    $bill_amt = accounting_paise($row['total_amount'] ?? '0');
     
     // Calculate total paid vs due
     $paid = 0;
@@ -75,16 +100,16 @@ while ($row = mysqli_fetch_assoc($res)) {
     if ($row['bill_id']) {
         // Calculate paid amount from payments table for this bill
         $bid = $row['bill_id'];
-        $pq = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as tp FROM payments WHERE bill_id=$bid AND user_id={$row['user_id']} AND bill_type IN ('electricity','elec_rent')");
-        $pr = mysqli_fetch_assoc($pq);
-        $paid = (float)$pr['tp'];
+        $snapshot = $audits[$uid]['electricity-' . $bid] ?? null;
+        $paid = $snapshot['paid_paise'] ?? accounting_bill_paid($conn, $uid, 'electricity', (int)$bid);
+        $bill_amt = $snapshot['total_paise'] ?? $bill_amt;
         $due = max(0, $bill_amt - $paid);
         
         $kpi_billed += $bill_amt;
         $kpi_paid += $paid;
         $kpi_dues += $due;
         
-        $status = ucfirst($row['bill_status']); // Paid, Partial, Due
+        $status = ucfirst($snapshot['status'] ?? $row['bill_status']);
         
         if ($status == 'Paid') {
             $status_color = '#059669'; $status_bg = '#DCFCE7';
@@ -105,6 +130,7 @@ while ($row = mysqli_fetch_assoc($res)) {
     }
     
     $row['paid'] = $paid;
+    $row['billed_paise'] = $bill_amt;
     $row['due'] = $due;
     $row['display_status'] = $status;
     $row['status_color'] = $status_color;
@@ -197,10 +223,16 @@ while ($row = mysqli_fetch_assoc($users_res)) {
             <?php endif; ?>
             <?php if(isset($error_msg)): ?>
                 <div style="background: rgba(239, 68, 68, 0.1); color: #EF4444; padding: 16px; border-radius: 12px; margin-bottom: 24px; font-weight: 600; display: flex; align-items: center; gap: 8px;">
-                    <i class='bx bx-error-circle'></i> <?php echo $error_msg; ?>
+                    <i class='bx bx-error-circle'></i> <?php echo s($error_msg); ?>
                 </div>
             <?php endif; ?>
             
+            <?php if ($auditWarnings): ?>
+                <details class="filter-bar">
+                    <summary>Ledger reconciliation · <?= count($auditWarnings) ?> findings across all months</summary>
+                    <ul><?php foreach ($auditWarnings as $warning): ?><li><?= s($warning) ?></li><?php endforeach; ?></ul>
+                </details>
+            <?php endif; ?>
             <form class="filter-bar" method="GET">
                 <select name="month">
                     <?php for($m=1; $m<=12; $m++): ?>
@@ -223,7 +255,7 @@ while ($row = mysqli_fetch_assoc($users_res)) {
                     </div>
                     <div class="ledger-kpi-info">
                         <p>Total Billed</p>
-                        <h3>₹<?php echo format_inr($kpi_billed); ?></h3>
+                        <h3>₹<?php echo ledger_inr($kpi_billed); ?></h3>
                     </div>
                 </div>
                 <div class="ledger-kpi-card">
@@ -232,7 +264,7 @@ while ($row = mysqli_fetch_assoc($users_res)) {
                     </div>
                     <div class="ledger-kpi-info">
                         <p>Total Paid</p>
-                        <h3>₹<?php echo format_inr($kpi_paid); ?></h3>
+                        <h3>₹<?php echo ledger_inr($kpi_paid); ?></h3>
                     </div>
                 </div>
                 <div class="ledger-kpi-card">
@@ -241,7 +273,7 @@ while ($row = mysqli_fetch_assoc($users_res)) {
                     </div>
                     <div class="ledger-kpi-info">
                         <p>Remaining Dues</p>
-                        <h3>₹<?php echo format_inr($kpi_dues); ?></h3>
+                        <h3>₹<?php echo ledger_inr($kpi_dues); ?></h3>
                     </div>
                 </div>
                 <div class="ledger-kpi-card">
@@ -278,9 +310,9 @@ while ($row = mysqli_fetch_assoc($users_res)) {
                                 </div>
                                 <?php if($rec['user_status'] == 'inactive') echo '<span style="color:#EF4444; font-size:10px; border:1px solid #EF4444; border-radius:4px; padding:2px 4px; margin-left:6px; vertical-align: middle;">Inactive</span>'; ?>
                             </td>
-                            <td>₹<?php echo format_inr((float)$rec['total_amount'], 2); ?></td>
-                            <td style="color:#10B981;">₹<?php echo format_inr((float)$rec['paid'], 2); ?></td>
-                            <td style="color:#EF4444;">₹<?php echo format_inr((float)$rec['due'], 2); ?></td>
+                            <td>₹<?php echo ledger_inr($rec['billed_paise']); ?></td>
+                            <td style="color:#10B981;">₹<?php echo ledger_inr($rec['paid']); ?></td>
+                            <td style="color:#EF4444;">₹<?php echo ledger_inr($rec['due']); ?></td>
                             <td>
                                 <span class="status-pill" style="background: <?php echo $rec['status_bg']; ?>; color: <?php echo $rec['status_color']; ?>;">
                                     <?php echo htmlspecialchars($rec['display_status']); ?>
@@ -292,7 +324,7 @@ while ($row = mysqli_fetch_assoc($users_res)) {
                                         <a href="payment-verifications.php" class="btn-pay" style="text-decoration:none; display:inline-block; background: #D97706;">Verify</a>
                                     <?php elseif ($rec['due'] > 0): ?>
                                         <div style="display: flex; gap: 8px; align-items: center;">
-                                            <button class="btn-pay" onclick="openPaymentModal(<?php echo $rec['user_id']; ?>, 'elec_rent', <?php echo $rec['due']; ?>, '<?php echo sprintf('%04d-%02d', $f_year, $f_month); ?>')">Pay</button>
+                                            <button class="btn-pay" onclick="openPaymentModal(<?php echo $rec['user_id']; ?>, 'elec_rent', '<?php echo AccountingReconciler::fromPaise($rec['due']); ?>', '<?php echo sprintf('%04d-%02d', $f_year, $f_month); ?>')">Pay</button>
                                             <a href="#" onclick="alert('Reminder sent!'); return false;" class="btn-remind">Remind</a>
                                         </div>
                                     <?php else: ?>

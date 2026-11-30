@@ -2,6 +2,7 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/backend/includes/database_connection.php';
 require_once __DIR__ . '/backend/includes/payment_forms.php';
+require_once __DIR__ . '/backend/includes/receipt_signing.php';
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_httponly', '1');
     ini_set('session.use_strict_mode', '1');
@@ -52,14 +53,6 @@ if (!function_exists('e')) {
     function e($conn, $text) {
         if ($text === null) return '';
         return mysqli_real_escape_string($conn, trim((string)$text));
-    }
-}
-
-if (!function_exists('generate_payment_hash')) {
-    function generate_payment_hash($user_id, $amount, $sys_tx_id) {
-        if (!defined('PAYMENT_SECRET_KEY') || PAYMENT_SECRET_KEY === '') throw new RuntimeException('Configure the receipt signing secret before recording payments.');
-        $formatted_amount = number_format((float)$amount, 2, '.', '');
-        return hash_hmac('sha256', $user_id . '_' . $formatted_amount . '_' . $sys_tx_id, PAYMENT_SECRET_KEY);
     }
 }
 

@@ -83,3 +83,23 @@ On physical Android and iOS, create a landlord in a test workspace, tap **Copy L
 Re-run the additive auth migration on each dedicated workspace to create `workspace_activation_receipts`. The private SQLite registry creates its central attempt and redemption tables when the directory opens it. Keep `RMS_WORKSPACE_DIRECTORY_URL` and `RMS_WORKSPACE_PUBLISH_KEY` configured after signup. Keep the manifest entry, workspace URL, and publication-key hash so sign-in can use the central limits. Retire any old activation hashes from signups that predate the central redemption table.
 
 The directory reserves the activation digest before assigning the Landlord ID. The tenant transaction commits the admin and a receipt together. The workspace then confirms redemption centrally. The central directory blocks confirmed codes and the tenant receipt blocks duplicate creation even if confirmation is interrupted. To replay confirmations after an interruption, run `php tools/reconcile_workspace_activation.php` with the affected workspace's private environment. It reads the local receipts and confirms them in the directory without creating or changing any accounts. Back up the directory registry along with its private manifests.
+
+## Security remediation configuration
+
+Apply the additive auth migration after backing up the target database to create `resident_recovery_codes`. Previously issued resident email codes are retired. Set `RMS_APP_URL` to the trusted public workspace base URL for report links and resident welcome email. Set a randomly generated `RMS_CRON_KEY` before enabling automated reminders. HTTP automation sends a POST with the `X-RMS-Cron-Key` header. CLI automation provides the same credential through `RMS_CRON_REQUEST_KEY`.
+
+Keep the directory signup manifest and SQLite registry outside both the Apache document root and the website directory. Give every workspace its own private PHP session directory, isolated filesystem permissions, and uploads folder. The PHP loopback test router emulates the protected upload rewrite for manual and automated development tests.
+
+## Ledger reconciliation and private messages
+
+Back up each target workspace database to a private file and verify the backup. With that workspace's database environment loaded and a migration account, run the following command once per database. The migration can be repeated.
+
+```powershell
+php migrations/20261201_workspace_messages.php --database=WORKSPACE_DB --backup=C:/private/backups/WORKSPACE_DB.sql
+```
+
+Open **Payments & Ledger** to check reconciliation findings for the listed renters across all months. Monetary findings identify the account or invoice and the signed difference in paise. The audit compares posted payments, reversals, and wallet transfers with invoice components, payment status, receipt allocations, adjustment history, and wallet balances. It verifies receipt signatures using the workspace signing key. A signature failure identifies the posting for review. The displayed balance still reflects the recorded postings. The audit never posts a correction. Older invoices may have only a status and older payments may have no independent receipt or signature. A balanced result establishes agreement among the available records. Retain original receipts when investigating differences.
+
+The messaging endpoints return JSON. Web clients use `admin/messages.php` or `renter/messages.php`. Sign in again after upgrading to establish the workspace-bound messaging session. Mobile clients use `api/admin/messages.php` or `api/resident/messages.php` with their bearer token. GET reads the thread. POST sends `message_body` (up to 8,000 UTF-8 bytes). Admins supply `renter_id` on both methods. The resident identity comes from sign-in. Browser POSTs use form data and the `csrf` value returned by GET. Mobile POSTs use JSON. Render returned message text with `textContent` or the native text component.
+
+Use a stable `RMS_WORKSPACE` on dedicated deployments. The original standalone installation derives its messaging scope from its configured database host, port, and name. Preserve this identity when moving a database or plan an explicit thread migration. Replies go to the last admin who wrote in the thread, then to the admin who issued the resident invite, then to the sole admin if there is exactly one. In a legacy workspace with multiple admins and no invite, an admin starts the thread.

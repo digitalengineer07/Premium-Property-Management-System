@@ -46,6 +46,11 @@ if (!$decoded || !isset($decoded['id']) || $decoded['role'] !== 'resident') {
 }
 
 $user_id = (int)$decoded['id'];
+if (isset($_GET['user_id']) && (string)$user_id !== $_GET['user_id']) {
+    http_response_code(404);
+    echo json_encode(['status'=>'error','message'=>'Profile not found.']);
+    exit;
+}
 
 try {
     $stmt = mysqli_prepare($conn, "SELECT * FROM users WHERE id = ?");

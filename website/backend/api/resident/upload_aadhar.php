@@ -13,40 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-$authHeader = '';
-if (isset($_SERVER['Authorization'])) {
-    $authHeader = trim($_SERVER["Authorization"]);
-} else if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-    $authHeader = trim($_SERVER["HTTP_AUTHORIZATION"]);
-} elseif (function_exists('apache_request_headers')) {
-    $requestHeaders = apache_request_headers();
-    $requestHeaders = array_combine(array_map('ucwords', array_keys($requestHeaders)), array_values($requestHeaders));
-    if (isset($requestHeaders['Authorization'])) {
-        $authHeader = trim($requestHeaders['Authorization']);
-    }
-}
-
-$token = '';
-if ($authHeader && preg_match('/Bearer\s+(\S+)/i', $authHeader, $matches)) {
-    $token = $matches[1];
-} else if (isset($_POST['token'])) {
-    $token = trim($_POST['token']);
-}
-
-if (!$token) {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized. No token provided.", "post" => $_POST, "files" => $_FILES]);
-    exit;
-}
-$decoded = api_validate_token($conn, $token);
-
-if (!$decoded || !isset($decoded['id']) || $decoded['role'] !== 'resident') {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized. Invalid token."]);
-    exit;
-}
-
-$user_id = (int)$decoded['id'];
+require_once __DIR__ . '/../../includes/upload_validation.php';
+$user_id = (int)$api_identity['id'];
 
 // Check if file is uploaded
 if (!isset($_FILES['document']) || $_FILES['document']['error'] !== UPLOAD_ERR_OK) {
@@ -56,22 +24,9 @@ if (!isset($_FILES['document']) || $_FILES['document']['error'] !== UPLOAD_ERR_O
 }
 
 $file = $_FILES['document'];
-$fileName = basename($file['name']);
-$fileSize = $file['size'];
-$fileTmpName  = $file['tmp_name'];
-
-// Validate File Size (Max 5MB)
-if ($fileSize > 5 * 1024 * 1024) {
-    http_response_code(400);
-    echo json_encode(["status" => "error", "message" => "File size exceeds 5MB limit."]);
-    exit;
-}
-
-// Validate File Extension
-$fileExt = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-$allowedExts = array('jpg', 'jpeg', 'png', 'pdf');
-
-if (!in_array($fileExt, $allowedExts)) {
+$fileTmpName = $file['tmp_name'];
+$fileExt = validated_upload_extension($file, true);
+if ($fileExt === null) {
     http_response_code(400);
     echo json_encode(["status" => "error", "message" => "Invalid file format. Only JPG, PNG, and PDF are allowed."]);
     exit;
@@ -84,7 +39,7 @@ if (!is_dir($uploadDir)) {
 }
 
 // Generate unique filename to avoid overwrites
-$newFileName = "aadhar_" . $user_id . "_" . time() . "." . $fileExt;
+$newFileName = "aadhar_" . $user_id . "_" . bin2hex(random_bytes(16)) . "." . $fileExt;
 $destPath = $uploadDir . $newFileName;
 $dbPath = "uploads/documents/" . $newFileName; // Path relative to root for DB
 
@@ -105,7 +60,8 @@ if (move_uploaded_file($fileTmpName, $destPath)) {
         }
         mysqli_stmt_close($stmt);
 
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
+        unlink($destPath);
         http_response_code(500);
         echo json_encode(["status" => "error", "message" => "Failed to update record"]);
     }

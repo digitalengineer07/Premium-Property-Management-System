@@ -1,5 +1,8 @@
 """Run against local XAMPP. Creates and removes only randomly named test schemas and users."""
 import hashlib
+from http.cookiejar import CookieJar
+from urllib.parse import urlencode
+from urllib.request import build_opener, HTTPCookieProcessor, HTTPRedirectHandler
 from contextlib import closing
 import json
 import os
@@ -28,6 +31,19 @@ def mysql(sql):
         [MYSQL, "--protocol=TCP", "-h", "127.0.0.1", "-P", DB_PORT, "-u", "root", "--connect-timeout=4"],
         input=sql, text=True, check=True, capture_output=True,
     ).stdout
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def web_request(client, url, form=None):
+    try:
+        with client.open(Request(url, data=urlencode(form).encode() if form is not None else None), timeout=8) as response:
+            return response.status, response.read().decode(errors='replace')
+    except HTTPError as error:
+        return error.code, error.read().decode(errors='replace')
 
 
 def port():
@@ -61,7 +77,7 @@ def create_schema(index):
         GRANT SELECT, INSERT, UPDATE, DELETE ON {name}.* TO '{user}'@'127.0.0.1';
         USE {name};
         CREATE TABLE admin (id INT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(50), password VARCHAR(255)) ENGINE=InnoDB;
-        CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50), name VARCHAR(100),
+        CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50), name VARCHAR(100), email VARCHAR(255),
             password VARCHAR(255), room_no INT, status VARCHAR(10), last_login DATETIME, must_change_password INT DEFAULT 1,
             advance_payment DECIMAL(12,2) DEFAULT 0, phone VARCHAR(20), fixed_rent DECIMAL(12,2) DEFAULT 100,
             fixed_maintenance DECIMAL(12,2) DEFAULT 0, rent_billing_mode VARCHAR(10) DEFAULT 'arrears',
@@ -81,6 +97,8 @@ def create_schema(index):
             account_id INT,role VARCHAR(20),password_fingerprint CHAR(64),expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE admin_password_resets (admin_id INT PRIMARY KEY,secret_hash CHAR(64),issued_at DATETIME,expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE workspace_activation_receipts (code_hash CHAR(64) PRIMARY KEY) ENGINE=InnoDB;
+        CREATE TABLE resident_recovery_codes (resident_id INT PRIMARY KEY, otp_hash VARCHAR(255),
+            attempts TINYINT UNSIGNED DEFAULT 0, expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE login_logs (user_id INT,user_type VARCHAR(20),ip_address VARCHAR(45),login_time DATETIME);
         CREATE TABLE payment_notifications (id INT PRIMARY KEY,user_id INT,sys_tx_id VARCHAR(100),
             transaction_id VARCHAR(100),amount DECIMAL(12,2),status VARCHAR(20),bill_type VARCHAR(20));
@@ -90,7 +108,7 @@ def create_schema(index):
 
 def start_server(index, number, directory, env):
     proc = subprocess.Popen(
-        [PHP, "-S", f"127.0.0.1:{number}", "-t", str(ROOT / "website")],
+        [PHP, "-d", "session.save_path=" + str(directory.parent), "-S", f"127.0.0.1:{number}", "-t", str(ROOT / "website")],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env={**os.environ, **env, "RMS_DIRECTORY_FILE": str(directory),
              "RMS_DIRECTORY_ALLOW_HTTP": "1", "RMS_ENV": "development",
@@ -130,6 +148,15 @@ def main():
             for index, number in enumerate(numbers):
                 name, user, password = create_schema(index)
                 schemas.append((name, user))
+                # These freshly created test tables are empty. Exercise the real migration and its repeat path.
+                backup = str(Path(directory) / (name + '.sql'))
+                subprocess.run([str(Path(MYSQL).with_name('mysqldump.exe')), '--protocol=TCP', '-h', '127.0.0.1',
+                                '-P', DB_PORT, '-u', 'root', '--result-file=' + backup, name], check=True)
+                for _ in range(2):
+                    subprocess.run([PHP, str(ROOT / 'migrations/20261201_workspace_messages.php'),
+                                    '--database=' + name, '--backup=' + backup], check=True, capture_output=True,
+                                   env={**os.environ, 'RMS_DB_HOST':'127.0.0.1', 'RMS_DB_PORT':DB_PORT,
+                                        'RMS_DB_USER':'root', 'RMS_DB_PASSWORD':''})
                 servers.append(start_server(index, number, config, {
                     "RMS_WORKSPACE_DIRECTORY_URL": directory_base,
                     "RMS_WORKSPACE_PUBLISH_KEY": publish_keys[index],
@@ -207,11 +234,49 @@ def main():
                 request(base, "workspaces/claim-resident.php", {**invite, "id": ids[1-index]}, expected=400)
                 assert request(base, "workspaces/claim-resident.php", invite, expected=201)["username"] == "resident"
                 request(base, "workspaces/claim-resident.php", invite, expected=400)
+                web = build_opener(NoRedirect(), HTTPCookieProcessor(CookieJar()))
+                status, html = web_request(web, base + '/login.php')
+                assert status == 200
+                csrf = re.search(r'name="csrf" value="([a-f0-9]+)"', html)[1]
+                status, _ = web_request(web, base + '/login.php', {**auth, 'username':'resident', 'csrf':csrf})
+                assert status in (302, 303)
+                status, own_guide = web_request(web, base + '/onboarding-guide.php?id=1')
+                assert status == 200 and f'Resident {index}' in own_guide
+                status, foreign_guide = web_request(web, bases[1-index] + '/onboarding-guide.php?id=1')
+                assert status == 403 and f'Resident {1-index}' not in foreign_guide
+                admin_web = build_opener(NoRedirect(), HTTPCookieProcessor(CookieJar()))
+                status, html = web_request(admin_web, base + '/admin/login.php')
+                assert status == 200
+                csrf = re.search(r'name="csrf" value="([a-f0-9]+)"', html)[1]
+                status, _ = web_request(admin_web, base + '/admin/login.php', {**auth, 'csrf':csrf})
+                assert status in (302, 303)
+                assert web_request(admin_web, base + '/onboarding-guide.php?id=1')[0] == 200
+                status, body = web_request(admin_web, base + '/admin/messages.php?renter_id=1')
+                assert status == 200 and json.loads(body)['messages'] == []
+                session_csrf = json.loads(body)['csrf']
+                assert web_request(admin_web, bases[1-index] + '/admin/save-bill.php', {'csrf':session_csrf})[0] == 403
+                # A rejected replay clears the shared fixture session. Sign in again before each independent check.
+                for form in (None, {'renter_id':1, 'message_body':'Foreign workspace'}):
+                    _, html = web_request(admin_web, base + '/admin/login.php')
+                    login_csrf = re.search(r'name="csrf" value="([a-f0-9]+)"', html)[1]
+                    assert web_request(admin_web, base + '/admin/login.php', {**auth, 'csrf':login_csrf})[0] in (302, 303)
+                    status, body = web_request(admin_web, base + '/admin/messages.php?renter_id=1')
+                    assert status == 200
+                    form = {**form, 'csrf':json.loads(body)['csrf']} if form else None
+                    assert web_request(admin_web, bases[1-index] + '/admin/messages.php?renter_id=1', form)[0] == 403
                 admin_token = request(base, "auth/login.php", {**auth, "role": "admin"})["token"]
                 roster = request(base, "admin/get_renters_for_billing.php", token=admin_token)["data"]
                 assert len(roster) == 1 and roster[0]["name"] == f"Resident {index}"
                 request(bases[1 - index], "admin/get_renters_for_billing.php", token=admin_token, expected=403)
                 resident_token = request(base, "auth/login.php", {**auth, "username": "resident", "role": "resident"})["token"]
+                note = {'renter_id':1, 'message_body':f'Workspace {index} only'}
+                request(base, 'admin/messages.php', note, admin_token, expected=201)
+                request(bases[1-index], 'admin/messages.php?renter_id=1', token=admin_token, expected=403)
+                request(bases[1-index], 'admin/messages.php', note, admin_token, expected=403)
+                request(bases[1-index], 'resident/messages.php', token=resident_token, expected=403)
+                assert [m['message_body'] for m in request(base, 'resident/messages.php', token=resident_token)['messages']] == [note['message_body']]
+                request(base, 'resident/messages.php', {'message_body':'Received'}, resident_token, expected=201)
+                assert [m['sender_role'] for m in request(base, 'admin/messages.php?renter_id=1', token=admin_token)['messages']] == ['admin', 'renter']
                 profile = request(base, "resident/profile.php", token=resident_token)["data"]
                 assert profile["name"] == f"Resident {index}" and int(profile["room_no"]) == 101
                 ledger = request(base, "resident/ledger.php", token=resident_token)
@@ -232,6 +297,28 @@ def main():
                 request(base, "resident/profile.php", token=rotated["token"], expected=401)
                 request(base, "auth/refresh.php", {"refresh_token": rotated["refresh_token"]}, expected=401)
                 assert f"{(index + 1) * 100}.01" in mysql(f"USE {schemas[index][0]}; SELECT rent_amount FROM rent WHERE user_id=1;")
+                # A pre-issued fixture OTP exercises the web flow without sending email.
+                schema = schemas[index][0]
+                otp = str(secrets.randbelow(900000) + 100000)
+                otp_hash = subprocess.check_output([PHP, '-r', 'echo password_hash(trim(fgets(STDIN)),PASSWORD_BCRYPT);'],
+                                                   input=otp, text=True)
+                mysql(f"USE {schema}; UPDATE users SET email='fixture@example.invalid',status='active' WHERE id=1; "
+                      f"INSERT INTO resident_recovery_codes(resident_id,otp_hash,expires_at) VALUES(1,'{otp_hash}',NOW()+INTERVAL 15 MINUTE)")
+                recovery = build_opener(NoRedirect(), HTTPCookieProcessor(CookieJar()))
+                url = base + '/forgot-password.php'
+                _, html = web_request(recovery, url)
+                csrf = re.search(r'name="csrf" value="([a-f0-9]+)"', html)[1]
+                web_request(recovery, url, dict(csrf=csrf, send_otp='1', username='resident'))
+                _, html = web_request(recovery, url, dict(csrf=csrf, verify_otp='1', otp=otp))
+                assert 'Code verified.' in html
+                reset = dict(csrf=csrf, reset_password='1', new_password='Fixture password 43', confirm_password='Fixture password 43')
+                foreign = schemas[1-index][0]
+                before = mysql(f'USE {foreign}; SELECT password FROM users WHERE id=1')
+                assert web_request(recovery, bases[1-index] + '/forgot-password.php', reset)[0] == 403
+                assert mysql(f'USE {foreign}; SELECT password FROM users WHERE id=1') == before
+                assert 'Password updated successfully!' in web_request(recovery, url, reset)[1]
+                assert mysql(f'USE {schema}; SELECT COUNT(*) FROM resident_recovery_codes').strip().endswith('0')
+                assert 'Password updated successfully!' not in web_request(recovery, url, reset)[1]
                 recovery_test = r"""
                 require 'website/backend/includes/admin_recovery.php';
                 require 'website/backend/includes/api_auth.php';

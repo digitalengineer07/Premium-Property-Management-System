@@ -70,7 +70,7 @@ try {
             $data=[]; $users=accounting_query($conn,"SELECT id,name,room_no FROM users WHERE status='active'");
             while($u=mysqli_fetch_assoc($users)) {
                 $due=accounting_balances($conn,(int)$u['id'],$month_filter)['net_paise'];
-                if ($due>0) $data[]=['id'=>(int)$u['id'],'name'=>htmlspecialchars($u['name'],ENT_QUOTES,'UTF-8'),'room_no'=>htmlspecialchars($u['room_no']),'total_due'=>$due/100];
+                if ($due>0) $data[]=['id'=>(int)$u['id'],'name'=>$u['name'],'room_no'=>$u['room_no'],'total_due'=>$due/100];
             }
             usort($data,fn($a,$b)=>$b['total_due'] <=> $a['total_due']); echo json_encode(array_slice($data,0,10)); break;
 
@@ -126,6 +126,7 @@ try {
             break;
 
         case 'share':
+            if (!rms_app_url('/')) { http_response_code(503); echo json_encode(['error'=>'Configure RMS_APP_URL before sharing reports.']); break; }
             // Generate a secure token
             $token = bin2hex(random_bytes(16));
             // Expires in 24 hours
@@ -137,7 +138,7 @@ try {
             if ($stmt) {
                 mysqli_stmt_bind_param($stmt, "sss", $token, $expires, $admin_name);
                 if (mysqli_stmt_execute($stmt)) {
-                    $link = "https://" . $_SERVER['HTTP_HOST'] . dirname($_SERVER['SCRIPT_NAME']) . "/shared-report.php?token=" . $token;
+                    $link = rms_app_url('/admin/shared-report.php?token=' . rawurlencode($token));
                     echo json_encode(['success' => true, 'link' => $link]);
                 } else {
                     echo json_encode(['error' => 'Could not generate link']);

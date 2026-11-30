@@ -30,6 +30,10 @@ function auth_schema_statements(): array {
             admin_id INT PRIMARY KEY, secret_hash CHAR(64) NOT NULL,
             issued_at DATETIME NOT NULL, expires_at DATETIME NOT NULL
         ) ENGINE=InnoDB",
+        "CREATE TABLE IF NOT EXISTS resident_recovery_codes (
+            resident_id INT PRIMARY KEY, otp_hash VARCHAR(255) NOT NULL, attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            expires_at DATETIME NOT NULL
+        ) ENGINE=InnoDB",
         "CREATE TABLE IF NOT EXISTS workspace_activation_receipts (
             code_hash CHAR(64) PRIMARY KEY, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB",

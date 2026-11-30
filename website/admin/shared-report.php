@@ -354,14 +354,18 @@ if (!$shared_info) {
             if(delinquentReq.length === 0) {
                 delTable.innerHTML = "<tr><td colspan='4'>No delinquent renters found.</td></tr>";
             } else {
-                delTable.innerHTML = delinquentReq.map(d => `
-                    <tr>
-                        <td style="font-weight:600;">${d.name}</td>
-                        <td>${d.room_no}</td>
-                        <td style="color:#EF4444; font-weight:700;">${formatCur(d.total_due)}</td>
-                        <td><a href="manage-reminders.php" class="action-link"><i class='bx bx-bell'></i> Remind</a></td>
-                    </tr>
-                `).join('');
+                delTable.replaceChildren();
+                for (const d of delinquentReq) {
+                    const row = delTable.insertRow();
+                    const resident = row.insertCell();
+                    resident.style.fontWeight = '600';
+                    resident.textContent = d.name;
+                    row.insertCell().textContent = d.room_no;
+                    const due = row.insertCell();
+                    due.style.cssText = 'color:#EF4444; font-weight:700';
+                    due.textContent = formatCur(d.total_due);
+                    row.insertCell().innerHTML = '<a href="manage-reminders.php" class="action-link"><i class="bx bx-bell"></i> Remind</a>';
+                }
             }
 
             // 5. Anomalies Table
@@ -371,14 +375,23 @@ if (!$shared_info) {
             if(anomaliesReq.length === 0) {
                 anomTable.innerHTML = "<tr><td colspan='4' style='color:#10B981;'><i class='bx bx-check-circle'></i> No severe spikes detected.</td></tr>";
             } else {
-                anomTable.innerHTML = anomaliesReq.map(a => `
-                    <tr>
-                        <td style="font-weight:600;">${a.name} <span class="badge" style="background: var(--bg-main); color: var(--text-gray);">Room ${a.room_no}</span></td>
-                        <td>${a.month}</td>
-                        <td style="color:#F59E0B; font-weight:700;">+${a.units}</td>
-                        <td><a href="electricity-list.php" class="action-link"><i class='bx bx-check-shield'></i> Audit Photo</a></td>
-                    </tr>
-                `).join('');
+                anomTable.replaceChildren();
+                for (const a of anomaliesReq) {
+                    const row = anomTable.insertRow();
+                    const resident = row.insertCell();
+                    resident.style.fontWeight = '600';
+                    resident.textContent = a.name + ' ';
+                    const room = document.createElement('span');
+                    room.className = 'badge';
+                    room.style.cssText = 'background: var(--bg-main); color: var(--text-gray)';
+                    room.textContent = 'Room ' + a.room_no;
+                    resident.appendChild(room);
+                    row.insertCell().textContent = a.month;
+                    const units = row.insertCell();
+                    units.style.cssText = 'color:#F59E0B; font-weight:700';
+                    units.textContent = '+' + a.units;
+                    row.insertCell().innerHTML = '<a href="electricity-list.php" class="action-link"><i class="bx bx-check-shield"></i> Audit Photo</a>';
+                }
             }
 
             // 6. Usage Bar Chart

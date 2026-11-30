@@ -2,18 +2,21 @@
 // admin/auto-reminders.php
 require_once "../db.php";
 require_once "utils_mailer.php";
-session_start();
-
-$provided_key = $_GET['key'] ?? '';
-$is_cron = (!empty(CRON_KEY) && $provided_key === CRON_KEY);
-
-if (!isset($_SESSION['admin']) && !$is_cron) {
-    header("Location: login.php");
+$cli = PHP_SAPI === 'cli';
+if (!$cli) session_start();
+$provided = $cli ? getenv('RMS_CRON_REQUEST_KEY') : ($_SERVER['HTTP_X_RMS_CRON_KEY'] ?? '');
+$is_cron = CRON_KEY !== '' && is_string($provided) && hash_equals(CRON_KEY, $provided);
+$isAdmin = isset($_SESSION['admin'], $_SESSION['admin_id']);
+if (!$cli && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
     exit;
 }
-
-// Removed the $day < 20 check. Reminders now rely strictly on due_date.
-$is_force = isset($_GET['force']);
+if (CRON_KEY === '' || (!$is_cron && (!$isAdmin || !verifyCsrfToken($_POST['csrf'] ?? null)))) {
+    http_response_code(403);
+    exit;
+}
+$is_force = isset($_POST['force']);
 $error_msg = "";
 $sent_count = 0;
 $process_done = false;
@@ -66,7 +69,7 @@ while ($e = mysqli_fetch_assoc($elec_q)) {
 }
 $process_done = true;
 
-if (isset($_GET['api'])) {
+if ($cli || $is_cron || isset($_POST['api'])) {
     header('Content-Type: application/json');
     echo json_encode(['success' => true, 'count' => $sent_count]);
     exit;
@@ -99,9 +102,9 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                 <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 12px;">Not Yet Scheduled</h2>
                 <p style="color: var(--text-gray); margin-bottom: 30px; line-height: 1.6;"><?php echo $error_msg; ?></p>
                 <div style="display: flex; flex-direction: column; gap: 12px;">
-                    <a href="auto-reminders.php?force=1" class="btn-primary" style="justify-content: center; background: #624BFF;">
+                    <form method="post"><input type="hidden" name="csrf" value="<?= s(getCsrfToken()) ?>"><button name="force" value="1" class="btn-primary" style="justify-content: center; background: #624BFF;">
                         <i class='bx bx-play-circle'></i> Run Anyway (Force)
-                    </a>
+                    </button></form>
                     <a href="manage-reminders.php" class="btn-outline" style="justify-content: center;">
                         <i class='bx bx-arrow-back'></i> Cancel & Go Back
                     </a>

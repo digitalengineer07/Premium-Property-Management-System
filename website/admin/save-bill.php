@@ -10,6 +10,7 @@ if (ob_get_length()) ob_clean();
 header('Content-Type: application/json');
 
 if (!isset($_SESSION['admin'])) {
+    http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Not authenticated']);
     exit;
 }
@@ -26,11 +27,6 @@ $bill_month = $_POST['bill_month'] ?? '';
 $block_floor = $_POST['block_floor'] ?? '';
 $previous_reading = (int)($_POST['previous_reading'] ?? 0);
 $current_reading = (int)($_POST['current_reading'] ?? 0);
-$rate_per_unit = (float)($_POST['rate_per_unit'] ?? 8.0);
-$rent_amount = (float)($_POST['rent_amount'] ?? 0);
-$maintenance = (float)($_POST['maintenance'] ?? 0);
-$dues = (float)($_POST['dues'] ?? 0);
-$extra_charges = (float)($_POST['extra_charges'] ?? 0);
 $extra_charges_desc = $_POST['extra_charges_desc'] ?? '';
 
 // Validate
@@ -116,13 +112,6 @@ require_once __DIR__ . '/../backend/includes/billing.php';
 try {
     accounting_query($conn, 'START TRANSACTION');
     $validated = accounting_validate_bill($conn, $user_id, $_POST);
-    $units_consumed = $validated['units'];
-    $rate_per_unit = $validated['values']['rate_per_unit'];
-    $rent_amount = $validated['values']['rent_amount'];
-    $maintenance = $validated['values']['maintenance'];
-    $dues = $validated['values']['dues'];
-    $extra_charges = $validated['values']['extra_charges'];
-    $electricity_amount = $validated['values']['amount'];
     $total_amount = $validated['values']['total_amount'];
 } catch (Throwable $failure) {
     mysqli_rollback($conn);
@@ -218,65 +207,9 @@ $bill_id_str = "BILL-" . date("Ymd") . "-" . strtoupper(substr(md5(uniqid('', tr
 
 $accounting_committed = false;
 try {
-// Insert into electricity table
-$stmt = mysqli_prepare($conn, 
-    "INSERT INTO electricity (
-        user_id, month, payment_date, units, previous_reading, current_reading, 
-        units_consumed, rate_per_unit, amount, rent_amount, maintenance, 
-        dues, total_amount, meter_screenshot, meter_screenshot_orig, meter_screenshot_thumb,
-        status, created_at, due_date, extra_charges, extra_charges_desc, bill_invoice_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Due', NOW(), DATE_ADD(CURDATE(), INTERVAL 10 DAY), ?, ?, ?)"
-);
-
-if (!$stmt) {
-    echo json_encode(['success' => false, 'message' => 'Unable to prepare invoice.']);
-    exit;
-}
-
-mysqli_stmt_bind_param($stmt, "issiiiissssssssssss",
-    $user_id, 
-    $month_display, 
-    $bill_date,
-    $units_consumed,
-    $previous_reading,
-    $current_reading,
-    $units_consumed,
-    $rate_per_unit,
-    $electricity_amount,
-    $rent_amount,
-    $maintenance,
-    $dues,
-    $total_amount,
-    $meter_screenshot,
-    $meter_screenshot_orig,
-    $meter_screenshot_thumb,
-    $extra_charges,
-    $extra_charges_desc,
-    $bill_id_str
-);
-
-if (mysqli_stmt_execute($stmt)) {
-    $bill_id = mysqli_insert_id($conn);
-    require_once __DIR__ . '/allocate_payment.php';
-    recalculate_bill_status($conn, 'electricity', $bill_id);
-    $rent_period = $validated['rent_month'];
-    accounting_query($conn, "UPDATE electricity SET rent_month='$rent_period', due_date=DATE_ADD(payment_date, INTERVAL 10 DAY) WHERE id=$bill_id");
-
-    
-    // --- NEW: Enterprise Auto-Credit Application ---
-    $qAdv = mysqli_query($conn, "SELECT advance_payment FROM users WHERE id = $user_id");
-    if ($qAdv && $rowAdv = mysqli_fetch_assoc($qAdv)) {
-        $adv = (float)$rowAdv['advance_payment'];
-        if ($adv > 0) {
-            // Temporarily zero the advance so the allocator can redistribute it without doubling
-            // Wallet balance is debited atomically by the allocator.
-            require_once __DIR__ . "/allocate_payment.php";
-            $sys_id = 'SYS_ADV_' . strtoupper(bin2hex(random_bytes(6)));
-            allocate_bulk_payment($conn, $user_id, $adv, 'Advance Wallet Auto-Deduction', $sys_id, $sys_id, null, true);
-        }
-    }
-    // -----------------------------------------------
-
+    $bill_id = accounting_post_generated_bill($conn, $user_id, $month_display, $bill_date,
+        $previous_reading, $current_reading, $validated, $extra_charges_desc, $bill_id_str,
+        [$meter_screenshot, $meter_screenshot_orig, $meter_screenshot_thumb]);
     accounting_query($conn, 'COMMIT');
     $accounting_committed = true;
     // Legacy pending_adjustment logic removed to prevent debt wiping loophole
@@ -304,17 +237,6 @@ if (mysqli_stmt_execute($stmt)) {
         'total_amount' => $total_amount
     ]);
     exit;
-} else {
-    mysqli_rollback($conn);
-    error_log('Bill save failed: ' . (mysqli_stmt_error($stmt) ?: mysqli_error($conn)));
-    if (ob_get_length()) ob_clean();
-    echo json_encode([
-        'success' => false,
-        'message' => 'Unable to save invoice.'
-    ]);
-    exit;
-}
-
 } catch (Throwable $failure) {
     mysqli_rollback($conn);
     error_log($failure->getMessage());

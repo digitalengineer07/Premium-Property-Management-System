@@ -33,6 +33,13 @@ if (!$user_data || empty($user_data['agreement_document'])) {
 $rel_path = $user_data['agreement_document'];
 $file_path = (strpos($rel_path, 'uploads/') === 0) ? "../" . $rel_path : "../uploads/agreements/" . $rel_path;
 
+$uploadsRoot = realpath(__DIR__ . '/../uploads');
+$full = realpath($file_path);
+if (!$uploadsRoot || !$full || !str_starts_with($full, $uploadsRoot . DIRECTORY_SEPARATOR) || !is_file($full)) {
+    http_response_code(404);
+    exit('Document not found.');
+}
+$file_path = $full;
 if (file_exists($file_path)) {
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $mime_type = finfo_file($finfo, $file_path);

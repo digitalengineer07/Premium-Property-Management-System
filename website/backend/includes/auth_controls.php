@@ -63,6 +63,28 @@ function auth_peer_ip(): string {
     return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '';
 }
 
+// The database stores only this verifier after OTP verification. Its scope includes
+// the specific OTP issuance (the salted OTP hash fingerprint) and database expiry.
+function auth_recovery_verifier(array $grant): string {
+    return 'grant:' . hash('sha256', json_encode([
+        $grant['workspace_slug'], $grant['resident_id'], $grant['request_id'],
+        $grant['expires_at'], $grant['token'],
+    ], JSON_THROW_ON_ERROR));
+}
+
+function auth_consume_recovery_grant($conn, array $grant, int $resident): void {
+    if ($grant['workspace_slug'] !== TenantConnectionManager::workspaceSlug() ||
+        $grant['resident_id'] !== $resident || $grant['expires_at'] <= time()) {
+        throw new InvalidArgumentException('Invalid or expired recovery request.');
+    }
+    $verifier = auth_recovery_verifier($grant);
+    $stmt = $conn->prepare('DELETE FROM resident_recovery_codes WHERE resident_id=?
+        AND BINARY otp_hash=? AND attempts=5 AND expires_at>NOW() AND UNIX_TIMESTAMP(expires_at)=?');
+    $stmt->bind_param('isi', $resident, $verifier, $grant['expires_at']);
+    $stmt->execute();
+    if ($stmt->affected_rows !== 1) throw new InvalidArgumentException('Invalid or expired recovery request.');
+}
+
 function auth_web_fingerprint(string $passwordHash): string {
     return hash('sha256', TenantConnectionManager::workspacePrefix() . ':' . $passwordHash);
 }

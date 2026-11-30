@@ -43,6 +43,7 @@ $pay_res = mysqli_stmt_get_result($pay_stmt);
 $payment = mysqli_fetch_assoc($pay_res);
 
 if (!$payment) {
+    http_response_code(404);
     echo "<div style='padding:40px; text-align:center; font-family:sans-serif;'><h3>Receipt Not Found!</h3><p>Payment record for the requested month could not be located.</p><a href='my-payments.php'>Go Back</a></div>";
     exit;
 }
@@ -138,9 +139,9 @@ $receipt['payment_method'] = $receipt['payment_method_display'];
 
 if ($payment['bill_type'] == 'electricity' || $payment['bill_type'] == 'elec_rent') {
     $receipt['bill_type'] = 'Monthly Maintenance';
-    $bill_stmt = mysqli_prepare($conn, "SELECT * FROM electricity WHERE id = ?");
+    $bill_stmt = mysqli_prepare($conn, "SELECT * FROM electricity WHERE id = ? AND user_id = ?");
     $bid = $payment['bill_id'];
-    mysqli_stmt_bind_param($bill_stmt, "i", $bid);
+    mysqli_stmt_bind_param($bill_stmt, "ii", $bid, $user_id);
     mysqli_stmt_execute($bill_stmt);
     $bill = mysqli_fetch_assoc(mysqli_stmt_get_result($bill_stmt));
     if ($bill) {
@@ -161,9 +162,9 @@ if ($payment['bill_type'] == 'electricity' || $payment['bill_type'] == 'elec_ren
     }
 } elseif ($payment['bill_type'] == 'rent') {
     $receipt['bill_type'] = 'Rent Bill';
-    $bill_stmt = mysqli_prepare($conn, "SELECT due_date FROM rent WHERE id = ?");
+    $bill_stmt = mysqli_prepare($conn, "SELECT due_date FROM rent WHERE id = ? AND user_id = ?");
     $bid = $payment['bill_id'];
-    mysqli_stmt_bind_param($bill_stmt, "i", $bid);
+    mysqli_stmt_bind_param($bill_stmt, "ii", $bid, $user_id);
     mysqli_stmt_execute($bill_stmt);
     $bill = mysqli_fetch_assoc(mysqli_stmt_get_result($bill_stmt));
     if ($bill) {
@@ -1074,7 +1075,7 @@ $receipt['account_holder'] = 'Madhav Kunj Residence';
                     <?php foreach($receipt['charges'] as $i => $ch): ?>
                     <tr>
                         <td><?= $i + 1 ?></td>
-                        <td <?= isset($ch['is_red']) ? 'class="text-danger"' : '' ?>><?= $ch['particular'] ?></td>
+                        <td <?= isset($ch['is_red']) ? 'class="text-danger"' : '' ?>><?= htmlspecialchars($ch['particular'], ENT_QUOTES, 'UTF-8') ?></td>
                         <td <?= isset($ch['is_red']) ? 'class="text-danger"' : '' ?>><?= $ch['amount'] ?></td>
                     </tr>
                     <?php endforeach; ?>

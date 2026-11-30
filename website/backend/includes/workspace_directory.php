@@ -37,10 +37,27 @@ function workspace_lookup(string $id): ?array {
 function workspace_directory_file(string $setting): array {
     $file = getenv($setting);
     if (!$file) return [];
+    $file = workspace_private_file($file);
     if (!is_readable($file)) throw new RuntimeException('Workspace directory unavailable.');
     $directory = json_decode(file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
     if (!is_array($directory)) throw new RuntimeException('Invalid workspace directory.');
     return $directory;
+}
+
+function workspace_private_file(string $file): string {
+    $path = realpath($file);
+    if (!$path || !is_file($path)) throw new RuntimeException('Workspace directory file unavailable.');
+    $canonical = static function (string $value): string {
+        $value = str_replace('\\', '/', $value);
+        return DIRECTORY_SEPARATOR === '\\' ? strtolower($value) : $value;
+    };
+    foreach ([dirname(__DIR__, 2), $_SERVER['DOCUMENT_ROOT'] ?? ''] as $directory) {
+        $root = $directory === '' ? false : realpath($directory);
+        if ($root && str_starts_with($canonical($path), rtrim($canonical($root), '/') . '/')) {
+            throw new RuntimeException('Workspace directory files must be outside the web root.');
+        }
+    }
+    return $path;
 }
 
 function workspace_directory_entry_url(array $entry): string {
@@ -60,6 +77,7 @@ function workspace_directory_base_url(string $url): string {
 function workspace_registry(): PDO {
     $file = getenv('RMS_DIRECTORY_REGISTRY_FILE');
     if (!$file || !is_file($file)) throw new RuntimeException('Workspace registration is unavailable.');
+    $file = workspace_private_file($file);
     $db = new PDO('sqlite:' . $file, null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT=>4]);
     $db->exec('CREATE TABLE IF NOT EXISTS landlord_directory (workspace TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE)');
     $db->exec('CREATE TABLE IF NOT EXISTS activation_codes (

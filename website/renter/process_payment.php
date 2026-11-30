@@ -22,12 +22,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_payment_notif'
         $b_id = !empty($_POST['bill_id']) ? (int)$_POST['bill_id'] : 0;
         require_once __DIR__ . '/../backend/includes/accounting_store.php';
         try {
-            $amt = accounting_decimal(accounting_paise($_POST['amount'] ?? '0'));
-            if (!in_array($b_type, ['rent','electricity','elec_rent','total','monthly','general','advance','onboarding'], true)) throw new InvalidArgumentException('Invalid payment type.');
-            if ($b_id > 0) {
-                $table = $b_type === 'rent' ? 'rent' : 'electricity';
-                if (!mysqli_num_rows(accounting_query($conn, "SELECT id FROM $table WHERE id=$b_id AND user_id=$user_id"))) throw new InvalidArgumentException('Bill not found for this account.');
+            $paise = accounting_paise($_POST['amount'] ?? '0');
+            if ($paise <= 0 || !in_array($b_type, ['rent','electricity','elec_rent','total','monthly','general','advance','onboarding'], true)) {
+                throw new InvalidArgumentException('Invalid amount or payment type.');
             }
+            if (in_array($b_type, ['rent','electricity','elec_rent'], true)) {
+                $table = $b_type === 'rent' ? 'rent' : 'electricity';
+                $field = $table === 'rent' ? 'rent_amount' : 'total_amount';
+                $bill = mysqli_fetch_assoc(accounting_query($conn, "SELECT $field FROM $table WHERE id=$b_id AND user_id=$user_id"));
+                if (!$bill) throw new InvalidArgumentException('Bill not found for this account.');
+                $balance = accounting_paise($bill[$field]) - accounting_bill_paid($conn, $user_id, $table, $b_id);
+            } elseif ($b_type === 'onboarding') {
+                $profile = mysqli_fetch_assoc(accounting_query($conn, "SELECT security_deposit,fixed_rent,rent_billing_mode FROM users WHERE id=$user_id"));
+                $balance = max(0, accounting_paise($profile['security_deposit']) - accounting_deposit_paid($conn, $user_id));
+                if (!$profile['rent_billing_mode']) $balance += accounting_paise($profile['fixed_rent']);
+            } else {
+                if ($b_id > 0) throw new InvalidArgumentException('Invalid bill reference.');
+                $month = $b_type === 'monthly' ? accounting_month($_POST['bill_month'] ?? '') : null;
+                $balance = accounting_balances($conn, $user_id, $month)['net_paise'];
+            }
+            if ($paise > $balance) throw new InvalidArgumentException('Amount exceeds the outstanding balance.');
+            $amt = accounting_decimal($paise);
         } catch (Throwable $failure) {
             $_SESSION['payment_error'] = 'Invalid payment amount or bill.';
             header('Location: ' . $return_url);
@@ -84,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_payment_notif'
             } else if ($payment_method === 'Cash' || $payment_method === 'Bank Transfer') {
                 // Check for duplicate cash/bank applications within the last 5 minutes to prevent spam
                 $check_stmt = mysqli_prepare($conn, "SELECT id FROM payment_notifications WHERE user_id = ? AND amount = ? AND payment_method = ? AND created_at >= NOW() - INTERVAL 5 MINUTE");
-                mysqli_stmt_bind_param($check_stmt, "ids", $user_id, $amt, $payment_method);
+                mysqli_stmt_bind_param($check_stmt, "iss", $user_id, $amt, $payment_method);
                 mysqli_stmt_execute($check_stmt);
                 $check_res = mysqli_stmt_get_result($check_stmt);
                 if (mysqli_num_rows($check_res) > 0) {
@@ -130,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_payment_notif'
                 } else {
                     // General / Advance payment check
                     $chk_stmt = mysqli_prepare($conn, "SELECT status FROM payment_notifications WHERE user_id = ? AND bill_type = 'general' AND amount = ? AND status = 'Pending' AND DATE(created_at) = CURDATE()");
-                    mysqli_stmt_bind_param($chk_stmt, "id", $user_id, $amt);
+                    mysqli_stmt_bind_param($chk_stmt, "is", $user_id, $amt);
                     mysqli_stmt_execute($chk_stmt);
                     $res = mysqli_stmt_get_result($chk_stmt);
                     if (mysqli_num_rows($res) > 0) {
@@ -162,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_payment_notif'
                 )");
                 
                 $stmt = mysqli_prepare($conn, "INSERT INTO payment_notifications (user_id, bill_type, bill_id, amount, transaction_id, month, payment_method, sys_tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-                mysqli_stmt_bind_param($stmt, "isidssss", $user_id, $b_type, $b_id, $amt, $tr_id, $p_month, $payment_method, $sys_tx_id);
+                mysqli_stmt_bind_param($stmt, "isisssss", $user_id, $b_type, $b_id, $amt, $tr_id, $p_month, $payment_method, $sys_tx_id);
                 if (mysqli_stmt_execute($stmt)) {
                     $_SESSION['payment_success'] = "Payment approval request submitted successfully!";
                 } else {

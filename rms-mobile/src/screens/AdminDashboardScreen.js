@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, Dimensions, Platform, Image, ActivityIndicator, StatusBar } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import axios, { serverUrl } from '../api';
+import axios, { profileImageSource, serverUrl } from '../api';
 
 const { width } = Dimensions.get('window');
 
@@ -164,7 +164,7 @@ const AdminDashboardScreen = ({ navigation }) => {
               <View style={styles.recordAvatarWrapper}>
                 <View style={[styles.recordAvatar, { backgroundColor: ['#E0F2FE', '#D1FAE5', '#FCE7F3', '#E0E7FF'][index % 4] }]}>
                   {item.profile_pic ? (
-                    <Image source={{ uri: `${serverUrl()}/${item.profile_pic}` }} style={styles.avatarImg} />
+                    <Image source={profileImageSource(item.profile_pic)} style={styles.avatarImg} />
                   ) : (
                     <Text style={styles.avatarInitial}>{item.name.charAt(0)}</Text>
                   )}

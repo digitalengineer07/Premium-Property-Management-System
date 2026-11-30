@@ -19,15 +19,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = "Security validation failed. Please try again.";
     } else {
         $username = trim($_POST['username'] ?? '');
-        $inviteOnly = ($_POST['access_setup'] ?? '') === 'invite';
-        $password = $inviteOnly ? bin2hex(random_bytes(32)) : ($_POST['password'] ?? '');
+        $password = bin2hex(random_bytes(32));
         $name = trim($_POST['name'] ?? '');
         $room_no = trim($_POST['room_no'] ?? '');
         $phone = trim($_POST['phone'] ?? '');
         $email = trim($_POST['email'] ?? '');
 
-        if (empty($username) || empty($password) || empty($name)) {
-            $error = "Username, Password and Name are required.";
+        if (empty($username) || empty($name)) {
+            $error = "Username and Name are required.";
         } else {
             // Check if username already exists
             $check = mysqli_prepare($conn, "SELECT id FROM users WHERE username = ?");
@@ -41,12 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Hash password
                 $hashed = password_hash($password, PASSWORD_DEFAULT);
                 $base_reading = (int)($_POST['base_reading'] ?? 0);
-                $total_collected = (float)($_POST['advance_payment'] ?? 0);
-                $security_deposit = (float)($_POST['security_deposit'] ?? 0);
-                $fixed_rent = (float)($_POST['fixed_rent'] ?? 0);
-                $fixed_maintenance = (float)($_POST['fixed_maintenance'] ?? 0);
                 try {
-                    foreach (['advance_payment','fixed_rent','fixed_maintenance'] as $field) accounting_paise($_POST[$field] ?? '0');
+                    $receivedPaise = accounting_paise($_POST['advance_payment'] ?? '0');
+                    $rentPaise = accounting_paise($_POST['fixed_rent'] ?? '0');
+                    $maintenancePaise = accounting_paise($_POST['fixed_maintenance'] ?? '0');
+                    $depositInput = trim($_POST['security_deposit'] ?? '');
+                    $depositPaise = $depositInput === '' ? $rentPaise : accounting_paise($depositInput);
                     $joining_input = $_POST['joining_date'] ?? date('Y-m-d');
                     if ($joining_input !== '') {
                         $joining_check = DateTimeImmutable::createFromFormat('!Y-m-d', $joining_input);
@@ -56,13 +55,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['error'] = $failure->getMessage();
                     header('Location: add-renter.php'); exit;
                 }
-                $receivedPaise = accounting_paise($_POST['advance_payment'] ?? '0');
-                $rentPaise = accounting_paise($_POST['fixed_rent'] ?? '0');
-                $depositInput = trim($_POST['security_deposit'] ?? '');
-                $depositPaise = ($depositInput !== '') ? accounting_paise($depositInput) : $rentPaise;
-
                 $validJoiningAmounts = [0, $depositPaise, $depositPaise + $rentPaise];
-                if ($rentPaise <= 0 || $fixed_maintenance < 0 || $base_reading < 0 || $depositPaise < 0 ||
+                if ($rentPaise <= 0 || $maintenancePaise < 0 || $base_reading < 0 || $depositPaise < 0 ||
                     !in_array($receivedPaise, $validJoiningAmounts, true)) {
                     $_SESSION['error'] = 'Enter positive rent, valid charges, and an initial payment of either zero (₹0), full deposit (₹' . accounting_decimal($depositPaise) . '), or deposit + 1st month rent (₹' . accounting_decimal($depositPaise + $rentPaise) . ').';
                     header('Location: add-renter.php');
@@ -70,6 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $total_collected = accounting_decimal($receivedPaise);
                 $security_deposit = accounting_decimal($depositPaise);
+                $fixed_rent = accounting_decimal($rentPaise);
+                $fixed_maintenance = accounting_decimal($maintenancePaise);
                 $onboarding_completed = 0;
 
                 $joining_date = $_POST['joining_date'] ?? null;
@@ -88,32 +84,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 accounting_query($conn, 'START TRANSACTION');
                 $stmt = mysqli_prepare($conn, "INSERT INTO users (username, password, name, room_no, phone, email, base_reading, advance_payment, security_deposit, advance_updated_at, fixed_rent, fixed_maintenance, rent_maint_updated_at, rent_maint_updated_by, must_change_password, joining_date, block, floor, parking, onboarding_completed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, NOW(), ?, 1, ?, ?, ?, ?, ?)");
                 $admin_id = $_SESSION['admin_id'] ?? 1; // Basic fallback if admin_id is not set
-                $zero_advance = 0; // We do not put it in the advance wallet anymore
-                mysqli_stmt_bind_param($stmt, "ssssssiddddissssi", $username, $hashed, $name, $room_no, $phone, $email, $base_reading, $zero_advance, $security_deposit, $fixed_rent, $fixed_maintenance, $admin_id, $joining_date, $block, $floor, $parking, $onboarding_completed);
+                $zero_advance = '0.00'; // Accounting posts any eligible joining credit separately.
+                mysqli_stmt_bind_param($stmt, "ssssssissssissssi", $username, $hashed, $name, $room_no, $phone, $email, $base_reading, $zero_advance, $security_deposit, $fixed_rent, $fixed_maintenance, $admin_id, $joining_date, $block, $floor, $parking, $onboarding_completed);
                 
                 if (mysqli_stmt_execute($stmt)) {
                     $new_id = mysqli_insert_id($conn);
                     $sys_tx_id = 'SYS_ONB_' . bin2hex(random_bytes(10));
                     accounting_onboarding($conn, $new_id, $total_collected, 'Cash/Offline', $sys_tx_id, $sys_tx_id);
-                    if ($inviteOnly) enrollment_prepare_resident($conn, $new_id, $hashed);
+                    enrollment_prepare_resident($conn, $new_id, $hashed);
                     accounting_query($conn, 'COMMIT');
 
-                    if ($inviteOnly) {
-                        $success = "Resident profile created. <a href='resident-invites.php?resident=$new_id'>Issue an invite</a>";
-                    } else {
-                        $success = "Resident profile created successfully! <a href='../onboarding-guide.php?id=$new_id&pass=" . urlencode($password) . "' target='_blank' style='color: #10B981; text-decoration: underline; margin-left:10px;'>Print Onboarding Guide</a>";
-                        // Welcome Email Logic
-                        require_once "utils_mailer.php";
-                        mysqli_query($conn, "CREATE TABLE IF NOT EXISTS welcome_logs (
-                            id INT AUTO_INCREMENT PRIMARY KEY,
-                            user_id INT NOT NULL UNIQUE,
-                            sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                        )");
-                    
-                        if (!empty($email)) {
-                            send_welcome_email($email, $name, $new_id, $username, $password);
-                        }
-                        mysqli_query($conn, "INSERT IGNORE INTO welcome_logs (user_id) VALUES ($new_id)");
+                    $success = "Resident profile created. <a href='resident-invites.php?resident=$new_id'>Issue a private invite</a>";
+                    if (!empty($email)) {
+                        require_once __DIR__ . '/utils_mailer.php';
+                        send_welcome_email($email, $name, $username);
                     }
 
                     // Clear the form data so it's not retained after successful creation
@@ -270,10 +254,10 @@ $admin_user = s($_SESSION['admin']);
                     <input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>">
                     <div style="margin-bottom: 30px;">
                         <div class="section-title">Security & Login</div>
-                        <label><input type="checkbox" name="access_setup" value="invite" <?= ($_POST['access_setup'] ?? '') === 'invite' ? 'checked' : '' ?>>
+                        <label><input type="checkbox" checked disabled>
                             Let the resident set their password using a private invite
                         </label>
-                        <p>Leave the password field blank when using an invite.</p>
+                        <p>The resident sets their own password after receiving an invite.</p>
                         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px;">
                             <div class="form-group">
                                 <label>Login Username</label>
@@ -286,7 +270,7 @@ $admin_user = s($_SESSION['admin']);
                                 <label>Login Password</label>
                                 <div style="position: relative;">
                                     <i class='bx bx-lock-alt' style="position: absolute; left: 16px; top: 14px; color: var(--text-gray);"></i>
-                                    <input type="password" name="password" placeholder="••••••••" class="pwd-input" style="padding-left: 45px; padding-right: 40px;" autocomplete="new-password">
+                                    <input type="password" readonly placeholder="Set by resident" class="pwd-input" style="padding-left: 45px; padding-right: 40px;" autocomplete="off">
                                     <i class='bx bx-hide pwd-toggle' style="position: absolute; right: 16px; top: 14px; color: var(--text-gray); cursor: pointer; font-size: 20px;"></i>
                                 </div>
                             </div>
