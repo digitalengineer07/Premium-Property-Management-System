@@ -23,32 +23,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_pass'])) {
         $new_pass = $_POST['new_password'] ?? '';
         $conf_pass = $_POST['confirm_password'] ?? '';
 
-    $stmt = mysqli_prepare($conn, "SELECT password FROM admin WHERE id = ?");
-    mysqli_stmt_bind_param($stmt, "i", $admin_id);
-    mysqli_stmt_execute($stmt);
-    $res = mysqli_stmt_get_result($stmt);
-    $admin = mysqli_fetch_assoc($res);
-    mysqli_stmt_close($stmt);
-
-    if ($admin && password_verify($current_pass, $admin['password'])) {
-        if (strlen($new_pass) < 6) {
-            $error_msg = "New password must be at least 6 characters.";
-        } elseif ($new_pass !== $conf_pass) {
-            $error_msg = "Passwords do not match.";
-        } else {
-            $hashed = password_hash($new_pass, PASSWORD_DEFAULT);
-            $upd = mysqli_prepare($conn, "UPDATE admin SET password = ? WHERE id = ?");
-            mysqli_stmt_bind_param($upd, "si", $hashed, $admin_id);
-            if (mysqli_stmt_execute($upd)) {
-                $success_msg = "Password updated successfully!";
-            } else {
-                $error_msg = "Error updating password.";
-            }
-            mysqli_stmt_close($upd);
+        try {
+            if ($new_pass !== $conf_pass) throw new InvalidArgumentException('Passwords do not match.');
+            auth_change_password($conn, 'admin', $admin_id, $current_pass, $new_pass);
+            $_SESSION = [];
+            session_destroy();
+            header('Location: login.php', true, 303);
+            exit;
+        } catch (InvalidArgumentException $failure) {
+            $error_msg = $failure->getMessage();
+        } catch (Throwable $failure) {
+            error_log('Admin password change failed: ' . $failure->getMessage());
+            $error_msg = 'Unable to change password.';
         }
-    } else {
-        $error_msg = "Current password is incorrect.";
-    }
     }
 }
 

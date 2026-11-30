@@ -20,6 +20,30 @@ $success = "";
 $user_id = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;
 $elec_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['adjust_bill'])) {
+    require_once __DIR__ . '/../backend/includes/billing.php';
+    try {
+        if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+            throw new InvalidArgumentException('Invalid request. Reload and try again.');
+        }
+        $direction = $_POST['direction'] ?? '';
+        $amount = accounting_paise($_POST['adjust_amount'] ?? '');
+        if ($amount <= 0 || !in_array($direction, ['debit', 'credit'], true)) {
+            throw new InvalidArgumentException('Choose debit or credit and enter a positive amount.');
+        }
+        accounting_adjust_paid_bill($conn, (int)($_POST['user_id'] ?? 0), 'electricity', $elec_id,
+            (string)($_POST['component'] ?? ''), $direction === 'debit' ? $amount : -$amount,
+            trim((string)($_POST['reason'] ?? '')), (string)($_POST['adjust_key'] ?? ''));
+        header('Location: electricity-list.php', true, 303);
+        exit;
+    } catch (InvalidArgumentException $error) {
+        $errmsg = $error->getMessage();
+    } catch (Throwable $error) {
+        error_log('Invoice adjustment failed: ' . $error->getMessage());
+        $errmsg = 'Unable to save the invoice adjustment.';
+    }
+}
+
 /* ===================== HANDLE FORM SUBMIT ===================== */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
 
@@ -30,34 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
         $user_id = (int)($_POST['user_id'] ?? 0);
         $month = trim($_POST['month'] ?? '');
 
-        $prev = (int)($_POST['previous_reading'] ?? 0);
-        $curr = (int)($_POST['current_reading'] ?? 0);
-        $rate = (float)($_POST['rate_per_unit'] ?? 0);
-
         if ($user_id <= 0 || $month === '') {
             $errmsg = "User and month are required.";
-        } elseif ($curr < $prev) {
-            $errmsg = "Current reading cannot be less than previous reading.";
         } else {
-
-            $units = $curr - $prev;
-            $amount = round($units * $rate, 2);
-
-            /* ---------- Optional rent / maintenance / extra ---------- */
-            $rent = (float)($_POST['rent_amount'] ?? 0);
-            $maintenance = (float)($_POST['maintenance'] ?? 0);
-            $extra_charges = (float)($_POST['extra_charges'] ?? 0);
-            $extra_charges_desc = trim($_POST['extra_charges_desc'] ?? '');
-
-            $dues = 0;
-            if ($elec_id > 0) {
-                $cur_b_q = mysqli_query($conn, "SELECT dues FROM electricity WHERE id = $elec_id");
-                if ($cur_b = mysqli_fetch_assoc($cur_b_q)) {
-                    $dues = (float)$cur_b['dues'];
-                }
-            }
-            $total_amount = round($amount + $rent + $maintenance + $extra_charges + $dues, 2);
-
             /* ---------- Handle scanned bill upload ---------- */
             $billPath = null;
             if (!empty($_FILES['bill_file']) && $_FILES['bill_file']['error'] !== UPLOAD_ERR_NO_FILE) {
@@ -76,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
                         $errmsg = "Bill file must be under 10MB.";
                     } else {
                         $ext = $allowed[$mime];
-                        $safe = $user_id . "_bill_" . time() . "." . $ext;
+                        $safe = $user_id . "_bill_" . bin2hex(random_bytes(16)) . "." . $ext;
                         $destDir = __DIR__ . "/../uploads/bills/";
                         if (!is_dir($destDir)) mkdir($destDir, 0777, true);
 
@@ -98,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
                     if ($elec_id <= 0) throw new RuntimeException('Use Bill Generation to create a new monthly invoice.');
                     accounting_update_bill($conn, $elec_id, $user_id, $_POST, $billPath);
                 } catch (Throwable $failure) {
+                    if ($billPath !== null) unlink(__DIR__ . '/../' . $billPath);
                     $errmsg = $failure->getMessage();
                 }
                 if ($errmsg === '') {
@@ -306,6 +306,35 @@ if ($elec_id > 0) {
                 </div>
             </div>
 
+            <?php
+            $invoiceUser = (int)($elec_row['user_id'] ?? 0);
+            $receipts = $invoiceUser ? mysqli_query($conn, "SELECT 1 FROM payments WHERE user_id=$invoiceUser AND bill_id=$elec_id AND bill_type IN ('electricity','elec_rent') LIMIT 1") : false;
+            ?>
+            <?php if ($receipts && mysqli_num_rows($receipts)): ?>
+                <form method="post" class="premium-block">
+                    <h2>Adjust invoice</h2>
+                    <p>Current total &#8377;<?= htmlspecialchars((string)$elec_row['total_amount']) ?></p>
+                    <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>">
+                    <input type="hidden" name="user_id" value="<?= $invoiceUser ?>">
+                    <input type="hidden" name="adjust_key" value="<?= bin2hex(random_bytes(16)) ?>">
+                    <div class="form-group"><label for="direction">Adjustment</label>
+                        <select id="direction" name="direction"><option value="debit">Debit</option><option value="credit">Credit</option></select>
+                    </div>
+                    <div class="form-group"><label for="component">Charge</label>
+                        <select id="component" name="component">
+                            <option value="amount">Electricity</option><option value="rent_amount">Rent</option>
+                            <option value="maintenance">Maintenance</option><option value="extra_charges">Other charges</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label for="adjust_amount">Amount (&#8377;)</label>
+                        <input id="adjust_amount" name="adjust_amount" type="number" min="0.01" step="0.01" required>
+                    </div>
+                    <div class="form-group"><label for="reason">Reason</label>
+                        <input id="reason" name="reason" maxlength="500" required>
+                    </div>
+                    <button type="submit" name="adjust_bill" class="btn-primary">Post adjustment</button>
+                </form>
+            <?php else: ?>
             <form method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($_SESSION['csrf']); ?>">
                 <input type="hidden" name="user_id" value="<?php echo htmlspecialchars($elec_row['user_id'] ?? $user_id); ?>">
@@ -420,6 +449,7 @@ if ($elec_id > 0) {
                     <i class='bx bx-save'></i> Save Changes & Generate
                 </button>
             </form>
+            <?php endif; ?>
         </div>
     </div>
 </main>

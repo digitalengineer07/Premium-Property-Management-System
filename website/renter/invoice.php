@@ -1049,7 +1049,7 @@ $email = $bill['email'] ?? 'renter@example.com';
                         
                         <div style="background: linear-gradient(135deg, #4F46E5, #9333EA); padding: 2px; border-radius: 14px; box-shadow: 0 8px 20px rgba(79, 70, 229, 0.15);">
                             <div style="background: white; padding: 10px; border-radius: 12px; display: inline-block;">
-                                <?php $upi_data = urlencode("upi://pay?pa=nikhil119124-1@oksbi&pn=" . HOUSE_NAME . " Residence&cu=INR&am=" . $total_payable); ?>
+                                <?php $upi_data = urlencode("upi://pay?pa=" . rawurlencode(RMS_UPI_PAYEE) . "&pn=" . rawurlencode(HOUSE_NAME . " Residence") . "&cu=INR&am=" . $total_payable); ?>
                                 <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=<?php echo $upi_data; ?>" alt="UPI QR Code" style="display: block; border-radius: 6px; max-width: 100%; height: auto;">
                             </div>
                         </div>
@@ -1059,7 +1059,7 @@ $email = $bill['email'] ?? 'renter@example.com';
                                 <i class='bx bx-check-shield' style="color: #4F46E5; font-size: 14px;"></i>
                                 <span style="font-size: 11px; color: #4F46E5; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Verified UPI</span>
                             </div>
-                            <p style="font-size: 15px; color: var(--text-dark); font-weight: 800; letter-spacing: 0.5px; margin-top: 4px;">nikhil119124-1@oksbi</p>
+                            <p style="font-size: 15px; color: var(--text-dark); font-weight: 800; letter-spacing: 0.5px; margin-top: 4px;"><?= htmlspecialchars(RMS_UPI_PAYEE, ENT_QUOTES, "UTF-8") ?></p>
                             <p style="font-size: 11px; color: var(--text-gray); font-weight: 500;">Scan with any UPI App (GPay, PhonePe, Paytm)</p>
                         </div>
                     </div>
@@ -1166,7 +1166,7 @@ $email = $bill['email'] ?? 'renter@example.com';
             const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
             if (isMobile) {
                 // Try to open UPI app directly
-                window.location.href = "upi://pay?pa=nikhil119124-1@oksbi&pn=<?php echo urlencode(HOUSE_NAME . ' Residence'); ?>&cu=INR&am=<?php echo $total_payable; ?>";
+                window.location.href = "upi://pay?pa=<?= rawurlencode(RMS_UPI_PAYEE) ?>&pn=<?php echo urlencode(HOUSE_NAME . ' Residence'); ?>&cu=INR&am=<?php echo $total_payable; ?>";
                 
                 // Fallback scroll after a tiny delay in case UPI intent fails
                 setTimeout(() => {

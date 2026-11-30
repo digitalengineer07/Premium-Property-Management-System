@@ -22,13 +22,27 @@ mysqli_query($conn, "CREATE TABLE IF NOT EXISTS password_resets (
 $step = $_SESSION['reset_step'] ?? 1;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verifyCsrfToken($_POST['csrf'] ?? null)) {
+        http_response_code(403);
+        exit('Reload the page and try again.');
+    }
+    // An invited resident must claim their account before using password recovery.
+    $enrollment = mysqli_query($conn, "SELECT 1 FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='resident_enrollment'");
+    if (!$enrollment) {
+        http_response_code(503);
+        exit('Password recovery is temporarily unavailable.');
+    }
+    $claimedAccount = mysqli_num_rows($enrollment)
+        ? ' AND NOT EXISTS (SELECT 1 FROM resident_enrollment e WHERE e.resident_id=users.id AND e.claimed_at IS NULL)'
+        : '';
     if ($step == 1 && isset($_POST['send_otp'])) {
         $username = trim($_POST['username'] ?? '');
 
         if ($username === '') {
             $error = "Please enter your username.";
         } else {
-            $stmt = mysqli_prepare($conn, "SELECT id, name, email FROM users WHERE username = ?");
+            $stmt = mysqli_prepare($conn, "SELECT id, name, email FROM users WHERE username = ?" . $claimedAccount);
             mysqli_stmt_bind_param($stmt, "s", $username);
             mysqli_stmt_execute($stmt);
             $result = mysqli_stmt_get_result($stmt);
@@ -40,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (empty($email)) {
                     $error = "No email address linked to this account. Contact the administrator.";
                 } else {
-                    $otp = sprintf("%06d", mt_rand(100000, 999999));
+                    $otp = (string)random_int(100000, 999999);
                     $expires_at = date('Y-m-d H:i:s', strtotime('+15 minutes'));
 
                     // Remove old otps
@@ -99,7 +113,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $success = "Code verified! Please enter your new password.";
                     
                     // Clean up OTP
-                    mysqli_query($conn, "DELETE FROM password_resets WHERE email = '$email'");
+                    $delete = mysqli_prepare($conn, 'DELETE FROM password_resets WHERE email = ?');
+                    mysqli_stmt_bind_param($delete, 's', $email);
+                    mysqli_stmt_execute($delete);
                 }
             } else {
                 $error = "Invalid request or code expired.";
@@ -120,19 +136,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (strlen($new_password) < 6) {
             $error = "Password must be at least 6 characters long.";
         } else {
-            $hashed_new = password_hash($new_password, PASSWORD_DEFAULT);
-            $update_stmt = mysqli_prepare($conn, "UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
-            mysqli_stmt_bind_param($update_stmt, "si", $hashed_new, $user_id);
-            if (mysqli_stmt_execute($update_stmt)) {
+            try {
+                $hashed_new = auth_new_password($new_password);
+                accounting_atomic($conn, function () use ($conn, $claimedAccount, $user_id, $hashed_new) {
+                    $update_stmt = mysqli_prepare($conn, "UPDATE users SET password=?,must_change_password=0 WHERE id=? AND status='active'" . $claimedAccount);
+                    if (!$update_stmt) throw new RuntimeException('Unable to prepare password recovery.');
+                    mysqli_stmt_bind_param($update_stmt, 'si', $hashed_new, $user_id);
+                    if (!mysqli_stmt_execute($update_stmt) || mysqli_stmt_affected_rows($update_stmt) !== 1) {
+                        throw new InvalidArgumentException('Password recovery is unavailable for this account.');
+                    }
+                    auth_revoke_account($conn, 'resident', (int)$user_id);
+                    auth_audit($conn, 'PASSWORD_RESET', 'resident', (int)$user_id);
+                });
                 $success = "Password updated successfully! You can now log in.";
                 unset($_SESSION['reset_step']);
                 unset($_SESSION['reset_email']);
                 unset($_SESSION['reset_user_id']);
                 $step = 4; // Complete state
-            } else {
+            } catch (InvalidArgumentException $failure) {
+                $error = $failure->getMessage();
+            } catch (Throwable $failure) {
+                error_log('Resident password recovery failed: ' . $failure->getMessage());
                 $error = "Failed to update password. System error.";
             }
-            mysqli_stmt_close($update_stmt);
         }
     } elseif (isset($_POST['cancel'])) {
          unset($_SESSION['reset_step']);

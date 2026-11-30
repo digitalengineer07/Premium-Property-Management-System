@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
+import { workspaceLookupEnabled } from '../api';
 
 
 export default function LoginScreen({ navigation }) {
@@ -53,7 +54,7 @@ export default function LoginScreen({ navigation }) {
             </View>
 
             {/* Title */}
-            <Text style={styles.titleSmall}>Madhav Kunj</Text>
+            <Text style={styles.titleSmall}>{workspaceLookupEnabled ? 'Rent Manager' : 'Madhav Kunj'}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12, marginTop: 4 }}>
               <Text style={styles.titleLargeHighlight}>Rent & Bill </Text>
               <Text style={styles.titleLarge}>Management</Text>

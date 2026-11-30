@@ -245,7 +245,7 @@
                               <img id="dynamicQR" src="" alt="UPI QR Code" style="width: 140px; height: 140px; display: block; border-radius: 8px;">
                           </div>
                           <p id="pmQrText1" style="font-size: 12px; color: var(--text-gray); font-weight: 600; margin: 0 0 4px 0;">Scan with any UPI App</p>
-                          <div id="pmQrText2" style="font-size: 13px; font-weight: 800; color: var(--text-dark); margin-bottom: 16px;">nikhil119124-1@oksbi</div>
+                          <div id="pmQrText2" style="font-size: 13px; font-weight: 800; color: var(--text-dark); margin-bottom: 16px;"><?= htmlspecialchars(RMS_UPI_PAYEE, ENT_QUOTES, "UTF-8") ?></div>
                           
                           <a id="upiDeepLinkBtn" href="#" style="display: none; background: #10B981; color: white; border: none; font-size: 13px; font-weight: 700; padding: 10px; justify-content: center; width: 100%; border-radius: 10px; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3); text-decoration: none; align-items: center; gap: 2px; margin-bottom: 16px;">
                               <i class='bx bx-mobile-alt' style="font-size: 16px;"></i> Pay on phone
@@ -260,7 +260,8 @@
                           <script>
                           function showOwnerScannerInline() {
                               let qr = document.getElementById('dynamicQR');
-                              qr.src = '../assets/img/gpay-qr.jpg';
+                              qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=150x150&data='
+                                  + encodeURIComponent('upi://pay?pa=' + <?= json_encode(RMS_UPI_PAYEE) ?> + '&cu=INR');
                               qr.style.width = '100%';
                               qr.style.height = 'auto';
                               qr.style.maxWidth = '250px';
@@ -305,8 +306,8 @@
               document.getElementById('hiddenMonth').value = '';
           }
           
-          const upiId = "nikhil119124-1@oksbi";
-          const payeeName = "Premium Property Management";
+          const upiId = <?= json_encode(RMS_UPI_PAYEE) ?>;
+          const payeeName = <?= json_encode(HOUSE_NAME, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
           const upiUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(payeeName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(title)}`;
           
           const qrImage = document.getElementById('dynamicQR');

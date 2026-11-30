@@ -6,11 +6,9 @@ import { useFocusEffect } from '@react-navigation/native';
 import axios, { serverUrl } from '../api';
 
 const { width, height } = Dimensions.get('window');
-const API_URL = serverUrl('/api/resident/dashboard_stats.php');
 
 // Mock Header Image (Using the AI generated one)
 // Note: Normally we'd use require(), but we'll use an absolute path for local expo dev
-const HEADER_BG_IMAGE = serverUrl('/assets/img/resident_header_bg.png'); // We will just use the generated image URI if available, or a gradient fallback.
 
 export default function ResidentDashboardScreen({ route, navigation }) {
   const { token } = route.params || {};
@@ -43,7 +41,7 @@ export default function ResidentDashboardScreen({ route, navigation }) {
 
   const fetchDashboardData = async () => {
     try {
-      const response = await axios.get(`${API_URL}?month=${encodeURIComponent(selectedMonth)}`, {
+      const response = await axios.get(`${serverUrl('/api/resident/dashboard_stats.php')}?month=${encodeURIComponent(selectedMonth)}`, {
         headers: { 'Authorization': `Bearer ${token}`, 'Cache-Control': 'no-cache' }
       });
       if (response.data.status === 'success') {

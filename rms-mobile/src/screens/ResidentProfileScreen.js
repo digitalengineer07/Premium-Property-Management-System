@@ -4,10 +4,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import * as DocumentPicker from 'expo-document-picker';
-import axios, { serverUrl, endSession } from '../api';
+import axios, { serverUrl, selectWorkspace, endSession } from '../api';
 
 const { width } = Dimensions.get('window');
-const API_URL = serverUrl('/api/resident/profile.php');
 
 export default function ResidentProfileScreen({ route, navigation }) {
   const { token } = route.params || {};
@@ -18,7 +17,7 @@ export default function ResidentProfileScreen({ route, navigation }) {
 
   const fetchProfileData = async () => {
     try {
-      const response = await axios.get(API_URL, {
+      const response = await axios.get(serverUrl('/api/resident/profile.php'), {
         headers: { 'Authorization': `Bearer ${token}`, 'Cache-Control': 'no-cache' }
       });
       if (response.data.status === 'success') {
@@ -111,8 +110,8 @@ export default function ResidentProfileScreen({ route, navigation }) {
       Alert.alert('Validation Error', 'All fields are required.');
       return;
     }
-    if (passwordForm.newPassword.length < 6) {
-      Alert.alert('Validation Error', 'New password must be at least 6 characters.');
+    if (passwordForm.newPassword.length < 12) {
+      Alert.alert('Validation Error', 'New password must be at least 12 characters.');
       return;
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
@@ -128,7 +127,9 @@ export default function ResidentProfileScreen({ route, navigation }) {
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
       if (response.data.status === 'success') {
-        Alert.alert('Success', 'Password changed successfully!');
+        selectWorkspace(null);
+        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        Alert.alert('Password updated', 'Sign in again with your new password.');
         setIsPasswordModalVisible(false);
         setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
@@ -170,7 +171,6 @@ export default function ResidentProfileScreen({ route, navigation }) {
         name: file.name,
         type: file.mimeType || 'application/octet-stream'
       });
-      formData.append('token', token); // Fallback for servers that strip Authorization headers
 
       const response = await axios.post(
         serverUrl('/api/resident/upload_aadhar.php'),

@@ -8,15 +8,14 @@
 
         <div style="background: #f1f5f9; padding: 32px 20px; border-radius: 20px; margin-bottom: 24px;">
             <div style="display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 24px;">
-                <img src="../assets/img/nikhil.png" alt="Profile" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
-                <span style="font-size: 19px; color: #334155; font-weight: 500; font-family: sans-serif;">&Ntilde;&iacute;kh&igrave;l K&ucirc;m&atilde;r</span>
+                <span style="font-size: 19px; color: #334155; font-weight: 500; font-family: sans-serif;"><?= htmlspecialchars(HOUSE_NAME, ENT_QUOTES, "UTF-8") ?></span>
             </div>
             
             <div style="background: white; padding: 16px; border-radius: 20px; display: inline-block; margin-bottom: 24px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);">
-                <img src="../assets/img/gpay-qr.jpg" alt="Owner Scanner" style="width: 220px; height: 220px; display: block; border-radius: 12px; object-fit: contain;">
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&amp;data=<?= rawurlencode("upi://pay?pa=" . RMS_UPI_PAYEE . "&cu=INR") ?>" alt="Owner Scanner" style="width: 220px; height: 220px; display: block; border-radius: 12px; object-fit: contain;">
             </div>
             
-            <p style="font-size: 15px; color: #475569; font-weight: 500; margin: 0 0 24px 0;">UPI ID: nikhil119124-1@oksbi</p>
+            <p style="font-size: 15px; color: #475569; font-weight: 500; margin: 0 0 24px 0;">UPI ID: <?= htmlspecialchars(RMS_UPI_PAYEE, ENT_QUOTES, "UTF-8") ?></p>
             <p style="font-size: 15px; color: #64748b; margin: 0; font-weight: 400;">Scan to pay with any UPI app</p>
         </div>
 

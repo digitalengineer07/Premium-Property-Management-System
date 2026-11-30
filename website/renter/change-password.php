@@ -12,7 +12,7 @@ if (!isset($_SESSION['user_id'])) {
 
 $user_id = (int) $_SESSION['user_id'];
 
-if (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+if (!verifyCsrfToken($_POST['csrf'] ?? null)) {
     echo json_encode(['status' => 'error', 'message' => 'Invalid request']);
     exit;
 }
@@ -32,43 +32,14 @@ if ($new_password !== $confirm_password) {
     exit;
 }
 
-if (strlen($new_password) < 6) {
-    echo json_encode(['status' => 'error', 'message' => 'Password must be at least 6 characters long']);
-    exit;
+try {
+    auth_change_password($conn, 'resident', $user_id, $current_password, $new_password);
+    $_SESSION = [];
+    session_destroy();
+    echo json_encode(['status'=>'success','message'=>'Password changed. Sign in again.']);
+} catch (InvalidArgumentException $error) {
+    echo json_encode(['status'=>'error','message'=>$error->getMessage()]);
+} catch (Throwable $error) {
+    error_log('Web password change failed: ' . $error->getMessage());
+    echo json_encode(['status'=>'error','message'=>'Unable to change password.']);
 }
-
-// Get current password from database
-$stmt = mysqli_prepare($conn, "SELECT password FROM users WHERE id = ?");
-mysqli_stmt_bind_param($stmt, "i", $user_id);
-mysqli_stmt_execute($stmt);
-$result = mysqli_stmt_get_result($stmt);
-$user = mysqli_fetch_assoc($result);
-mysqli_stmt_close($stmt);
-
-if (!$user) {
-    echo json_encode(['status' => 'error', 'message' => 'User not found']);
-    exit;
-}
-
-// Verify current password
-if (!password_verify($current_password, $user['password'])) {
-    echo json_encode(['status' => 'error', 'message' => 'Current password is incorrect']);
-    exit;
-}
-
-// Hash new password
-$new_password_hash = password_hash($new_password, PASSWORD_DEFAULT);
-
-// Update password and clear must_change_password flag
-$stmt = mysqli_prepare($conn, "UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
-mysqli_stmt_bind_param($stmt, "si", $new_password_hash, $user_id);
-
-if (mysqli_stmt_execute($stmt)) {
-    echo json_encode(['status' => 'success', 'message' => 'Password changed successfully!']);
-} else {
-    echo json_encode(['status' => 'error', 'message' => 'Failed to update password']);
-}
-
-mysqli_stmt_close($stmt);
-mysqli_close($conn);
-?>

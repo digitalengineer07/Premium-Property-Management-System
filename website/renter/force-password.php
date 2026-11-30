@@ -13,26 +13,34 @@ $error = "";
 $success = "";
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $new_pass = $_POST['new_password'] ?? '';
-    $conf_pass = $_POST['confirm_password'] ?? '';
-
-    if (strlen($new_pass) < 6) {
-        $error = "Password must be at least 6 characters.";
-    } elseif ($new_pass !== $conf_pass) {
-        $error = "Passwords do not match.";
-    } else {
-        $hashed = password_hash($new_pass, PASSWORD_DEFAULT);
-        $stmt = mysqli_prepare($conn, "UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?");
-        mysqli_stmt_bind_param($stmt, "si", $hashed, $user_id);
-        
-        if (mysqli_stmt_execute($stmt)) {
-            unset($_SESSION['must_change_password']);
-            $success = "Password updated! Redirecting to dashboard...";
-            header("refresh:2;url=dashboard.php");
-        } else {
-            $error = "System error. Please try again.";
-        }
-        mysqli_stmt_close($stmt);
+    try {
+        if (!verifyCsrfToken($_POST['csrf'] ?? null)) throw new InvalidArgumentException('Reload and try again.');
+        $new = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        if ($new !== ($_POST['confirm_password'] ?? null)) throw new InvalidArgumentException('Passwords do not match.');
+        $newHash = auth_new_password($new);
+        accounting_atomic($conn, function () use ($conn, $user_id, $newHash) {
+            $row = mysqli_fetch_assoc(accounting_query($conn, "SELECT password,status,must_change_password FROM users WHERE id=$user_id FOR UPDATE"));
+            if (!$row || $row['status'] !== 'active' || !$row['must_change_password'] ||
+                !hash_equals(auth_web_fingerprint($row['password']), $_SESSION['auth_fingerprint'] ?? '')) {
+                throw new InvalidArgumentException('Sign in again before changing your password.');
+            }
+            $stmt = mysqli_prepare($conn, 'UPDATE users SET password=?,must_change_password=0 WHERE id=?');
+            if (!$stmt) throw new RuntimeException('Unable to prepare password change.');
+            mysqli_stmt_bind_param($stmt, 'si', $newHash, $user_id);
+            if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to change password.');
+            auth_revoke_account($conn, 'resident', $user_id);
+            auth_audit($conn, 'PASSWORD_RESET', 'resident', $user_id);
+        });
+        session_regenerate_id(true);
+        $_SESSION['auth_fingerprint'] = auth_web_fingerprint($newHash);
+        unset($_SESSION['must_change_password']);
+        header('Location: dashboard.php', true, 303);
+        exit;
+    } catch (InvalidArgumentException $failure) {
+        $error = $failure->getMessage();
+    } catch (Throwable $failure) {
+        error_log('Required password change failed: ' . $failure->getMessage());
+        $error = 'Unable to change your password.';
     }
 }
 ?>

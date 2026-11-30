@@ -17,7 +17,7 @@ $filter_status = $_GET['status'] ?? 'active';
 $kpi_res = mysqli_query($conn, "SELECT 
     COUNT(id) as total_residents, 
     SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) as active_residents,
-    SUM(CASE WHEN status = 'moved_out' THEN 1 ELSE 0 END) as inactive_residents,
+    SUM(CASE WHEN status <> 'active' THEN 1 ELSE 0 END) as inactive_residents,
     COUNT(DISTINCT room_no) as total_rooms
     FROM users");
 $kpi = mysqli_fetch_assoc($kpi_res);
@@ -32,7 +32,7 @@ $page = isset($_GET['page']) && is_numeric($_GET['page']) ? (int)$_GET['page'] :
 $offset = ($page - 1) * $limit;
 
 // Count total rows for pagination
-$count_sql = "SELECT COUNT(id) as total FROM users WHERE status = ?";
+$count_sql = "SELECT COUNT(id) as total FROM users WHERE (CASE WHEN status = 'active' THEN 'active' ELSE 'moved_out' END) = ?";
 $count_params = [$filter_status]; $count_types = "s";
 if ($query !== '') {
     $count_sql .= " AND (username LIKE ? OR name LIKE ?)";
@@ -50,7 +50,7 @@ mysqli_stmt_close($count_stmt);
 
 $total_pages = ceil($total_rows / $limit);
 
-$sql = "SELECT id, username, name, phone, email, room_no, profile_pic, last_login, agreement_expiry_date, fixed_rent, fixed_maintenance, joining_date, status FROM users WHERE status = ?";
+$sql = "SELECT id, username, name, phone, email, room_no, profile_pic, last_login, agreement_expiry_date, fixed_rent, fixed_maintenance, joining_date, status FROM users WHERE (CASE WHEN status = 'active' THEN 'active' ELSE 'moved_out' END) = ?";
 $params = [$filter_status]; $types = "s";
 if ($query !== '') {
     $sql .= " AND (username LIKE ? OR name LIKE ?)";

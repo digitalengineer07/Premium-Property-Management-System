@@ -1,71 +1,36 @@
 <?php
-require_once __DIR__ . "/../config/database.php";
-require_once __DIR__ . "/../../includes/api_auth.php";
-header("Cache-Control: no-store");
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../../includes/api_auth.php';
+header('Cache-Control: no-store');
 
-// Parse JSON payload
-$data = json_decode(file_get_contents("php://input"));
-
-if (empty($data->username) || empty($data->password) || empty($data->role)) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit; }
+$data = json_decode(file_get_contents('php://input', false, null, 0, 4097), true);
+$username = is_string($data['username'] ?? null) ? trim($data['username']) : '';
+$password = is_string($data['password'] ?? null) ? $data['password'] : '';
+$role = $data['role'] ?? null;
+if ($username === '' || strlen($username) > 150 || $password === '' || strlen($password) > 1024 ||
+    !in_array($role, ['admin','resident'], true)) {
     http_response_code(400);
-    echo json_encode(["status" => "error", "message" => "Please provide username, password, and role."]);
+    echo json_encode(['status'=>'error','message'=>'Invalid Landlord ID or credentials']);
     exit;
 }
-
-$username = trim($data->username);
-$password = $data->password;
-$role = $data->role;
-if (!in_array($role, ['admin','resident'], true)) { http_response_code(400); echo json_encode(['status'=>'error','message'=>'Invalid role']); exit; } // 'admin' or 'resident'
-
-$table = ($role === 'admin') ? 'admin' : 'users';
-
-$stmt = mysqli_prepare($conn, "SELECT id, username, password FROM `$table` WHERE username = ?");
-if ($stmt) {
-    mysqli_stmt_bind_param($stmt, "s", $username);
-    mysqli_stmt_execute($stmt);
-    $result = mysqli_stmt_get_result($stmt);
-    
-    if ($result && mysqli_num_rows($result) === 1) {
-        $user = mysqli_fetch_assoc($result);
-        if (password_verify($password, $user['password'])) {
-            // Track Login
-            $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-            $ip_esc = mysqli_real_escape_string($conn, $ip);
-            $user_id = (int)$user['id'];
-            $user_type = ($role === 'admin') ? 'admin' : 'renter';
-            
-            @mysqli_query($conn, "INSERT INTO login_logs (user_id, user_type, ip_address, login_time) VALUES ($user_id, '$user_type', '$ip_esc', NOW())");
-            
-            if ($role === 'resident') {
-                @mysqli_query($conn, "UPDATE users SET last_login = NOW() WHERE id = $user_id");
-            }
-            
-            if ($role === 'resident') {
-                $active = mysqli_fetch_assoc(mysqli_query($conn, "SELECT status FROM users WHERE id=$user_id"));
-                if (($active['status'] ?? '') !== 'active') { http_response_code(401); echo json_encode(['status'=>'error','message'=>'Account is inactive.']); exit; }
-            }
-            $token = api_issue_token($conn, (int)$user['id'], $role, $user['password']);
-
-            http_response_code(200);
-            echo json_encode([
-                "status" => "success",
-                "message" => "Login successful",
-                "token" => $token,
-                "user" => [
-                    "id" => $user['id'],
-                    "username" => $user['username'],
-                    "role" => $role
-                ]
-            ]);
-            exit;
-        }
+try {
+    $result = auth_login_attempt($conn, $username, $role, function () use ($conn, $role, $username, $password) {
+        $account = auth_verify_account($conn, $username, $password, $role);
+        if (!$account) return null;
+        $id = (int)$account['id'];
+        if ($role === 'resident') accounting_query($conn, "UPDATE users SET last_login=NOW() WHERE id=$id");
+        return api_issue_session($conn, $id, $role, $account['password']) +
+            ['status'=>'success','user'=>['id'=>$id,'username'=>$account['username'],'role'=>$role]];
+    });
+    if (!isset($result['token'])) {
+        http_response_code($result['limited'] ? 429 : 401);
+        echo json_encode(['status'=>'error','message'=>'Invalid Landlord ID or credentials']);
+        exit;
     }
-    
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Invalid username or password."]);
-    mysqli_stmt_close($stmt);
-} else {
-    http_response_code(500);
-    echo json_encode(["status" => "error", "message" => "Database error."]);
+    echo json_encode($result);
+} catch (Throwable $error) {
+    error_log('Login failed internally: ' . $error->getMessage());
+    http_response_code(503);
+    echo json_encode(['status'=>'error','message'=>'Sign-in is temporarily unavailable.']);
 }
-?>

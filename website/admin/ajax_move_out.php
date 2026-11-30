@@ -1,6 +1,7 @@
 <?php
-session_start();
 require_once '../db.php';
+session_start();
+require_once __DIR__ . '/../backend/includes/auth_controls.php';
 
 if (!isset($_SESSION['admin'])) {
     http_response_code(403);
@@ -31,16 +32,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
     $user_data = mysqli_fetch_assoc($check_q);
-    if ($user_data['status'] === 'moved_out') {
+    if ($user_data['status'] !== 'active') {
         echo json_encode(['success' => false, 'error' => 'User is already moved out']);
         exit;
     }
 
     // Update the user to moved_out status
-    $stmt = mysqli_prepare($conn, "UPDATE users SET status = 'moved_out', move_out_date = ? WHERE id = ?");
-    mysqli_stmt_bind_param($stmt, "si", $move_out_date, $user_id);
-    
-    if (mysqli_stmt_execute($stmt)) {
+    try {
+        accounting_atomic($conn, function () use ($conn, $move_out_date, $user_id) {
+            $stmt = mysqli_prepare($conn, "UPDATE users SET status='inactive', move_out_date=? WHERE id=? AND status='active'");
+            if (!$stmt) throw new RuntimeException('Unable to prepare move-out.');
+            mysqli_stmt_bind_param($stmt, 'si', $move_out_date, $user_id);
+            if (!mysqli_stmt_execute($stmt) || mysqli_stmt_affected_rows($stmt) !== 1) {
+                throw new RuntimeException('Unable to move out this resident.');
+            }
+            auth_revoke_account($conn, 'resident', $user_id);
+            auth_audit($conn, 'ACCOUNT_VACATED', 'resident', $user_id);
+        });
         // Send Thank You Email
         require_once 'utils_mailer.php';
         if (!empty($user_data['email'])) {
@@ -48,11 +56,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         
         echo json_encode(['success' => true, 'message' => 'Renter successfully moved out. A thank you email has been sent to them.']);
-    } else {
-        error_log('Move-out update failed: ' . mysqli_stmt_error($stmt));
+    } catch (Throwable $error) {
+        error_log('Move-out update failed: ' . $error->getMessage());
         echo json_encode(['success' => false, 'error' => 'Unable to update renter.']);
     }
-    mysqli_stmt_close($stmt);
 } else {
     echo json_encode(['success' => false, 'error' => 'Invalid request method']);
 }

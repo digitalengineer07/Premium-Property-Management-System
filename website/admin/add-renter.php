@@ -3,6 +3,7 @@
 require_once "../db.php";
 session_start();
 require_once __DIR__ . '/allocate_payment.php';
+require_once __DIR__ . '/../backend/includes/enrollment.php';
 
 if (!isset($_SESSION['admin'])) {
     header("Location: login.php");
@@ -18,7 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = "Security validation failed. Please try again.";
     } else {
         $username = trim($_POST['username'] ?? '');
-        $password = $_POST['password'] ?? '';
+        $inviteOnly = ($_POST['access_setup'] ?? '') === 'invite';
+        $password = $inviteOnly ? bin2hex(random_bytes(32)) : ($_POST['password'] ?? '');
         $name = trim($_POST['name'] ?? '');
         $room_no = trim($_POST['room_no'] ?? '');
         $phone = trim($_POST['phone'] ?? '');
@@ -91,24 +93,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 
                 if (mysqli_stmt_execute($stmt)) {
                     $new_id = mysqli_insert_id($conn);
-                    $success = "Resident profile created successfully! <a href='../onboarding-guide.php?id=$new_id&pass=" . urlencode($password) . "' target='_blank' style='color: #10B981; text-decoration: underline; margin-left:10px;'>Print Onboarding Guide</a>";
-
                     $sys_tx_id = 'SYS_ONB_' . bin2hex(random_bytes(10));
                     accounting_onboarding($conn, $new_id, $total_collected, 'Cash/Offline', $sys_tx_id, $sys_tx_id);
+                    if ($inviteOnly) enrollment_prepare_resident($conn, $new_id, $hashed);
                     accounting_query($conn, 'COMMIT');
 
-                    // Welcome Email Logic
-                    require_once "utils_mailer.php";
-                    mysqli_query($conn, "CREATE TABLE IF NOT EXISTS welcome_logs (
-                        id INT AUTO_INCREMENT PRIMARY KEY,
-                        user_id INT NOT NULL UNIQUE,
-                        sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    )");
+                    if ($inviteOnly) {
+                        $success = "Resident profile created. <a href='resident-invites.php?resident=$new_id'>Issue an invite</a>";
+                    } else {
+                        $success = "Resident profile created successfully! <a href='../onboarding-guide.php?id=$new_id&pass=" . urlencode($password) . "' target='_blank' style='color: #10B981; text-decoration: underline; margin-left:10px;'>Print Onboarding Guide</a>";
+                        // Welcome Email Logic
+                        require_once "utils_mailer.php";
+                        mysqli_query($conn, "CREATE TABLE IF NOT EXISTS welcome_logs (
+                            id INT AUTO_INCREMENT PRIMARY KEY,
+                            user_id INT NOT NULL UNIQUE,
+                            sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )");
                     
-                    if (!empty($email)) {
-                        send_welcome_email($email, $name, $new_id, $username, $password);
+                        if (!empty($email)) {
+                            send_welcome_email($email, $name, $new_id, $username, $password);
+                        }
+                        mysqli_query($conn, "INSERT IGNORE INTO welcome_logs (user_id) VALUES ($new_id)");
                     }
-                    mysqli_query($conn, "INSERT IGNORE INTO welcome_logs (user_id) VALUES ($new_id)");
 
                     // Clear the form data so it's not retained after successful creation
                     $_POST = [];
@@ -264,6 +270,10 @@ $admin_user = s($_SESSION['admin']);
                     <input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>">
                     <div style="margin-bottom: 30px;">
                         <div class="section-title">Security & Login</div>
+                        <label><input type="checkbox" name="access_setup" value="invite" <?= ($_POST['access_setup'] ?? '') === 'invite' ? 'checked' : '' ?>>
+                            Let the resident set their password using a private invite
+                        </label>
+                        <p>Leave the password field blank when using an invite.</p>
                         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px;">
                             <div class="form-group">
                                 <label>Login Username</label>
@@ -276,7 +286,7 @@ $admin_user = s($_SESSION['admin']);
                                 <label>Login Password</label>
                                 <div style="position: relative;">
                                     <i class='bx bx-lock-alt' style="position: absolute; left: 16px; top: 14px; color: var(--text-gray);"></i>
-                                    <input type="password" name="password" required placeholder="••••••••" class="pwd-input" style="padding-left: 45px; padding-right: 40px;" autocomplete="new-password">
+                                    <input type="password" name="password" placeholder="••••••••" class="pwd-input" style="padding-left: 45px; padding-right: 40px;" autocomplete="new-password">
                                     <i class='bx bx-hide pwd-toggle' style="position: absolute; right: 16px; top: 14px; color: var(--text-gray); cursor: pointer; font-size: 20px;"></i>
                                 </div>
                             </div>
@@ -429,7 +439,7 @@ document.getElementById('secDepositInput')?.addEventListener('input', function()
 function generateAdvanceQR() {
     let amount = parseFloat(document.getElementById('totalPaymentInput').value) || 0;
     if (amount > 0) {
-        let upiId = "nikhil119124-1@oksbi"; 
+        let upiId = <?= json_encode(RMS_UPI_PAYEE) ?>;
         let name = "Nikhil Kumar";
         let upiUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(name)}&tr=ADVANCE&am=${amount}&cu=INR`;
         let qrImg = document.getElementById('advanceQRImg');

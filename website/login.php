@@ -1,84 +1,54 @@
 <?php
-// login.php (renter) — Clean Professional Split Design
-require_once "db.php";
-session_start();
-
-/* CSRF token */
-if (empty($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
-}
-
-// Redirect if already logged in
+require_once 'db.php';
+require_once __DIR__ . '/backend/includes/auth_controls.php';
+if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+getCsrfToken();
 if (isset($_SESSION['user_id'])) {
-    header("Location: renter/dashboard.php");
+    header('Location: renter/dashboard.php');
     exit;
 }
-// Removed undefined updateLastSeen() call
 
-$error = "";
+$error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
-        $error = "Session expired or invalid form submission. Please refresh the page.";
-    } else {
-        $username = trim($_POST['username'] ?? '');
-        $password = $_POST['password'] ?? '';
-        
-        if ($username === '' || $password === '') {
-            $error = "Please provide both username and password.";
-        } else {
-            $stmt = mysqli_prepare($conn, "SELECT id, username, password, status FROM users WHERE username = ?");
-            if ($stmt) {
-                mysqli_stmt_bind_param($stmt, "s", $username);
-                mysqli_stmt_execute($stmt);
-                $result = mysqli_stmt_get_result($stmt);
-                
-                if ($result && mysqli_num_rows($result) === 1) {
-                    $user = mysqli_fetch_assoc($result);
-                    if ($user['status'] !== 'active') {
-                        $error = "This account has been archived (Moved Out). Access is restricted.";
-                    } else if (password_verify($password, $user['password'])) {
-                        // Success!
-                        session_regenerate_id(true);
-                        $_SESSION['user_id'] = (int)$user['id'];
-                        $_SESSION['username'] = $user['username'];
-                        $_SESSION['csrf'] = bin2hex(random_bytes(32));
-
-                        // --- START LOGIN TRACKING ---
-                        $user_id_log = (int)$user['id'];
-                        $ip = $_SERVER['REMOTE_ADDR'];
-                        $ip_esc = mysqli_real_escape_string($conn, $ip);
-                        
-                        // Use @ to suppress if table doesn't exist yet
-                        @mysqli_query($conn, "INSERT INTO login_logs (user_id, user_type, ip_address, login_time) VALUES ($user_id_log, 'renter', '$ip_esc', NOW())");
-                        $_SESSION['login_log_id'] = mysqli_insert_id($conn);
-                        @mysqli_query($conn, "UPDATE users SET last_login = NOW() WHERE id = $user_id_log");
-                        // --- END LOGIN TRACKING ---
-
-                        // Check for mandatory password change (graceful if column missing)
-                        $force_row = ['must_change_password' => 0];
-                        $check_col = @mysqli_query($conn, "SELECT must_change_password FROM users WHERE id = $user_id_log");
-                        if ($check_col) {
-                            $force_row = mysqli_fetch_assoc($check_col);
-                        }
-                        
-                        if ($force_row && $force_row['must_change_password']) {
-                            $_SESSION['must_change_password'] = true;
-                            header("Location: renter/force-password.php");
-                        } else {
-                            header("Location: renter/dashboard.php");
-                        }
-                        exit;
-                    } else {
-                        $error = "Invalid username or password.";
-                    }
-                } else {
-                    $error = "Invalid username or password.";
-                }
-                mysqli_stmt_close($stmt);
-            } else {
-                $error = "System error. Please contact administrator.";
-            }
+    try {
+        if (!verifyCsrfToken($_POST['csrf'] ?? null)) throw new InvalidArgumentException('Reload the page and try again.');
+        $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        if ($username === '' || strlen($username) > 150 || $password === '' || strlen($password) > 1024) {
+            throw new InvalidArgumentException('Invalid Landlord ID or credentials');
         }
+        $result = auth_login_attempt($conn, $username, 'resident', function () use ($conn, $username, $password) {
+            $account = auth_verify_account($conn, $username, $password, 'resident');
+            return $account ? ['user'=>$account] : null;
+        });
+        if (isset($result['user'])) {
+            $account = $result['user'];
+            $id = (int)$account['id'];
+            session_regenerate_id(true);
+            $_SESSION = ['csrf'=>bin2hex(random_bytes(32)), 'auth_fingerprint'=>auth_web_fingerprint($account['password'])];
+            $_SESSION['username'] = $account['username'];
+            $_SESSION['user_id'] = $id;
+            $ip = mysqli_real_escape_string($conn, auth_peer_ip());
+            if (mysqli_query($conn, "INSERT INTO login_logs (user_id,user_type,ip_address,login_time) VALUES ($id,'renter','$ip',NOW())")) {
+                $_SESSION['login_log_id'] = mysqli_insert_id($conn);
+            }
+            mysqli_query($conn, "UPDATE users SET last_login=NOW() WHERE id=$id");
+            $forced = mysqli_fetch_assoc(accounting_query($conn, "SELECT must_change_password FROM users WHERE id=$id"));
+            if (!empty($forced['must_change_password'])) {
+                $_SESSION['must_change_password'] = true;
+                header('Location: renter/force-password.php');
+                exit;
+            }
+            header('Location: renter/dashboard.php');
+            exit;
+        }
+        if ($result['limited']) http_response_code(429);
+        $error = 'Invalid Landlord ID or credentials';
+    } catch (InvalidArgumentException $failure) {
+        $error = $failure->getMessage();
+    } catch (Throwable $failure) {
+        error_log('Web sign-in failed: ' . $failure->getMessage());
+        $error = 'Sign-in is temporarily unavailable.';
     }
 }
 ?>
@@ -628,6 +598,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <i class='bx bx-log-in-circle' style="font-size: 20px;"></i> Sign In
                 </button>
             </form>
+            <p><a href="activate-account.php">Set up an invited resident account</a></p>
 
             <div class="divider">or</div>
 

@@ -1,19 +1,62 @@
 <?php
+require_once __DIR__ . '/auth_controls.php';
+require_once __DIR__ . '/database_connection.php';
 // Opaque bearer sessions. Only a hash is stored; never trust client identity claims.
+function api_workspace_prefix(): string {
+    return TenantConnectionManager::workspacePrefix();
+}
+
+function api_foreign_token(string $token): bool {
+    return preg_match('/^([a-f0-9]{24}\.)[a-f0-9]{64}$/D', $token, $parts)
+        && $parts[1] !== api_workspace_prefix();
+}
+
 function api_issue_token($conn, int $id, string $role, string $passwordHash): string {
     if (!in_array($role, ['admin','resident'], true)) throw new InvalidArgumentException('Invalid role.');
-    $token = bin2hex(random_bytes(32));
+    $token = api_workspace_prefix() . bin2hex(random_bytes(32));
     $hash = hash('sha256', $token);
     $fingerprint = hash('sha256', $passwordHash);
-    $stmt = mysqli_prepare($conn, 'INSERT INTO api_sessions(token_hash,account_id,role,password_fingerprint,expires_at) VALUES(?,?,?,?,DATE_ADD(NOW(),INTERVAL 30 DAY))');
+    $stmt = mysqli_prepare($conn, 'INSERT INTO api_sessions(token_hash,account_id,role,password_fingerprint,expires_at) VALUES(?,?,?,?,DATE_ADD(NOW(),INTERVAL 20 MINUTE))');
     if (!$stmt) throw new RuntimeException('Authentication migration required.');
     mysqli_stmt_bind_param($stmt, 'siss', $hash, $id, $role, $fingerprint);
     if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to establish session.');
     return $token;
 }
 
+function api_issue_session($conn, int $id, string $role, string $passwordHash, ?string $expiry = null): array {
+    $token = api_issue_token($conn, $id, $role, $passwordHash);
+    $refresh = api_workspace_prefix() . bin2hex(random_bytes(32));
+    $hash = hash('sha256', $refresh);
+    $accessHash = hash('sha256', $token);
+    $fingerprint = hash('sha256', $passwordHash);
+    $stmt = mysqli_prepare($conn, 'INSERT INTO auth_refresh_sessions(refresh_hash,access_hash,account_id,role,password_fingerprint,expires_at)
+        VALUES(?,?,?,?,?,COALESCE(?,DATE_ADD(NOW(),INTERVAL 30 DAY)))');
+    if (!$stmt) throw new RuntimeException('Authentication migration required.');
+    mysqli_stmt_bind_param($stmt, 'ssisss', $hash, $accessHash, $id, $role, $fingerprint, $expiry);
+    if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to establish refresh session.');
+    return ['token'=>$token, 'refresh_token'=>$refresh, 'expires_in'=>1200];
+}
+
+function api_rotate_session($conn, string $refresh): ?array {
+    $hash = hash('sha256', $refresh);
+    return accounting_atomic($conn, function () use ($conn, $hash) {
+        $session = mysqli_fetch_assoc(accounting_query($conn, "SELECT * FROM auth_refresh_sessions
+            WHERE refresh_hash='$hash' AND expires_at>NOW() FOR UPDATE"));
+        if (!$session) return null;
+        $table = $session['role'] === 'admin' ? 'admin' : 'users';
+        $id = (int)$session['account_id'];
+        $account = mysqli_fetch_assoc(accounting_query($conn, "SELECT * FROM $table WHERE id=$id"));
+        if (!$account || ($table === 'users' && $account['status'] !== 'active') ||
+            !hash_equals($session['password_fingerprint'], hash('sha256', $account['password']))) return null;
+        $access = $session['access_hash'];
+        accounting_query($conn, "UPDATE api_sessions SET revoked_at=NOW() WHERE token_hash='$access'");
+        accounting_query($conn, "DELETE FROM auth_refresh_sessions WHERE refresh_hash='$hash'");
+        return api_issue_session($conn, $id, $session['role'], $account['password'], $session['expires_at']);
+    });
+}
+
 function api_validate_token($conn, string $token, ?string $role = null): ?array {
-    if (!preg_match('/^[a-f0-9]{64}$/D', $token)) return null;
+    if (!preg_match('/^' . preg_quote(api_workspace_prefix(), '/') . '[a-f0-9]{64}$/D', $token)) return null;
     $hash = hash('sha256', $token);
     $stmt = mysqli_prepare($conn, 'SELECT account_id,role,password_fingerprint FROM api_sessions WHERE token_hash=? AND expires_at>NOW() AND revoked_at IS NULL');
     if (!$stmt) return null;
@@ -45,11 +88,37 @@ function api_require_auth($conn, string $role): array {
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store');
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
-    $identity = api_validate_token($conn, api_request_token(), $role);
+    $token = api_request_token();
+    if (api_foreign_token($token)) {
+        http_response_code(403);
+        echo json_encode(['status'=>'error','message'=>'Session belongs to a different workspace.']);
+        exit;
+    }
+    $identity = api_validate_token($conn, $token, $role);
     if (!$identity) {
         http_response_code(401);
         echo json_encode(['status'=>'error','message'=>'Session expired or invalid. Please sign in again.']);
         exit;
     }
     return $identity;
+}
+
+function api_handle_password_change($conn, string $role): void {
+    $account = api_require_auth($conn, $role);
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); return; }
+    $data = json_decode(file_get_contents('php://input', false, null, 0, 2049), true);
+    try {
+        if (!is_string($data['current_password'] ?? null) || !is_string($data['new_password'] ?? null)) {
+            throw new InvalidArgumentException('Enter the current and new passwords.');
+        }
+        auth_change_password($conn, $role, $account['id'], $data['current_password'], $data['new_password']);
+        echo json_encode(['status'=>'success','message'=>'Password updated. Sign in again.']);
+    } catch (InvalidArgumentException $error) {
+        http_response_code(400);
+        echo json_encode(['status'=>'error','message'=>$error->getMessage()]);
+    } catch (Throwable $error) {
+        error_log('Password change failed: ' . $error->getMessage());
+        http_response_code(503);
+        echo json_encode(['status'=>'error','message'=>'Password change is temporarily unavailable.']);
+    }
 }

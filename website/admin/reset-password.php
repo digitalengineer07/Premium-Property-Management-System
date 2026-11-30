@@ -23,15 +23,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $hashed = password_hash($new_pass, PASSWORD_DEFAULT);
-    $stmt = mysqli_prepare($conn, "UPDATE users SET password = ?, must_change_password = 1 WHERE id = ?");
-    mysqli_stmt_bind_param($stmt, "si", $hashed, $id);
-
-    if (mysqli_stmt_execute($stmt)) {
-        echo json_encode(['success' => true, 'message' => 'Password reset successfully!']);
-    } else {
-        echo json_encode(['success' => false, 'message' => 'Unable to reset password.']);
+    try {
+        $hashed = auth_new_password($new_pass);
+        accounting_atomic($conn, function () use ($conn, $hashed, $id) {
+            $stmt = mysqli_prepare($conn, "UPDATE users SET password=?,must_change_password=1 WHERE id=? AND status='active'");
+            if (!$stmt) throw new RuntimeException('Unable to prepare password reset.');
+            mysqli_stmt_bind_param($stmt, 'si', $hashed, $id);
+            if (!mysqli_stmt_execute($stmt) || mysqli_stmt_affected_rows($stmt) !== 1) {
+                throw new InvalidArgumentException('Choose an active resident.');
+            }
+            accounting_query($conn, "UPDATE resident_enrollment SET invite_hash=NULL,claimed_at=NOW() WHERE resident_id=$id AND claimed_at IS NULL");
+            auth_revoke_account($conn, 'resident', $id);
+            auth_audit($conn, 'PASSWORD_RESET', 'resident', $id);
+        });
+        echo json_encode(['success'=>true,'message'=>'Password reset successfully.']);
+    } catch (InvalidArgumentException $error) {
+        echo json_encode(['success'=>false,'message'=>$error->getMessage()]);
+    } catch (Throwable $error) {
+        error_log('Admin password reset failed: ' . $error->getMessage());
+        echo json_encode(['success'=>false,'message'=>'Unable to reset password.']);
     }
-    mysqli_stmt_close($stmt);
 }
-?>

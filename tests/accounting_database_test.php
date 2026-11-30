@@ -11,7 +11,7 @@ require_once __DIR__ . '/../website/backend/includes/billing.php';
 require_once __DIR__ . '/accounting_test.php';
 accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, fixed_maintenance DECIMAL(12,2) DEFAULT 500, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE rent (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),rent_amount DECIMAL(12,2),status VARCHAR(20),due_date DATE,paid_date DATE) ENGINE=InnoDB");
-accounting_query($conn, "CREATE TEMPORARY TABLE electricity (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),amount DECIMAL(12,2) DEFAULT 0,rent_amount DECIMAL(12,2) DEFAULT 0,maintenance DECIMAL(12,2) DEFAULT 0,dues DECIMAL(12,2) DEFAULT 0,extra_charges DECIMAL(12,2) DEFAULT 0,total_amount DECIMAL(12,2),status VARCHAR(20),elec_status VARCHAR(20),rent_status VARCHAR(20),paid_date DATE,current_reading INT) ENGINE=InnoDB");
+accounting_query($conn, "CREATE TEMPORARY TABLE electricity (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),amount DECIMAL(12,2) DEFAULT 0,rent_amount DECIMAL(12,2) DEFAULT 0,maintenance DECIMAL(12,2) DEFAULT 0,dues DECIMAL(12,2) DEFAULT 0,extra_charges DECIMAL(12,2) DEFAULT 0,total_amount DECIMAL(12,2),status VARCHAR(20),elec_status VARCHAR(20),rent_status VARCHAR(20),paid_date DATE,current_reading INT,previous_reading INT,rent_month VARCHAR(20),payment_date DATE,created_at DATETIME,rate_per_unit DECIMAL(12,2),units INT,units_consumed INT,extra_charges_desc VARCHAR(255)) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE payments (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,bill_type VARCHAR(50),bill_id INT,month VARCHAR(50),total_amount DECIMAL(12,2),payment_mode VARCHAR(50),paid_amount DECIMAL(12,2),payment_date DATE,payment_time TIME,transaction_id VARCHAR(100),sys_tx_id VARCHAR(100),verification_hash VARCHAR(64),adjustment_type VARCHAR(30),adjustment_amount DECIMAL(12,2) DEFAULT 0) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE accounting_events(id INT AUTO_INCREMENT PRIMARY KEY,event_type VARCHAR(50),user_id INT,actor_id INT,reference VARCHAR(100),detail LONGTEXT) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE accounting_receipts(reference VARCHAR(100) PRIMARY KEY,user_id INT,received DECIMAL(12,2),payment_mode VARCHAR(50),external_reference VARCHAR(100) UNIQUE) ENGINE=InnoDB");
@@ -28,10 +28,41 @@ $input = ['bill_month'=>'2026-01','bill_date'=>'2026-02-03','current_reading'=>'
 check('2026-02', accounting_atomic($conn, fn()=>accounting_validate_bill($conn, 1, $input))['rent_month'], 'January utilities with February advance rent');
 check('2026-01', accounting_atomic($conn, fn()=>accounting_validate_bill($conn, 2, $input))['rent_month'], 'January utilities with January arrears rent');
 check('11300.00', accounting_atomic($conn, fn()=>accounting_validate_bill($conn, 1, $input))['values']['total_amount'], 'Meter and bill calculation');
+accounting_query($conn, "INSERT INTO electricity(user_id,month,rent_month,payment_date,previous_reading,current_reading,rent_amount,total_amount) VALUES(1,'January 2026','2026-02','2026-02-03',0,100,10000,11300),(1,'February 2026','2026-03','2026-03-03',100,150,10000,10900)");
+$historicalId = mysqli_insert_id($conn);
+$edit = array_merge($input, ['month'=>'January 2026', 'extra_charges'=>'0.01']);
+accounting_query($conn, "UPDATE users SET rent_billing_mode='arrears' WHERE id=1");
+accounting_update_bill($conn, $historicalId, 1, $edit);
+$edited = mysqli_fetch_assoc(accounting_query($conn, "SELECT total_amount, rent_month FROM electricity WHERE id=$historicalId"));
+check('11300.01', $edited['total_amount'], 'Historical invoice edit preserves exact paise');
+check('2026-02', $edited['rent_month'], 'Historical invoice retains original rent period');
+try {
+    accounting_update_bill($conn, $historicalId, 1, array_merge($edit, ['current_reading'=>'101']));
+    throw new Exception('Broken later meter continuity accepted');
+} catch (InvalidArgumentException $expected) { $checks++; }
+accounting_query($conn, "DELETE FROM electricity WHERE user_id=1");
+accounting_query($conn, "UPDATE users SET rent_billing_mode='advance' WHERE id=1");
 foreach (['January 2026','February 2026','March 2026'] as $month) accounting_query($conn, "INSERT INTO electricity(user_id,month,amount,rent_amount,total_amount,status,current_reading) VALUES(2,'$month',800,10000,10800,'Due',100)");
 allocate_bulk_payment($conn, 2, '22000', 'UPI', 'utr1', 'receipt1');
 check(['Paid','Paid','Partial'], array_column(mysqli_fetch_all(accounting_query($conn, 'SELECT status FROM electricity ORDER BY id'), MYSQLI_ASSOC), 'status'), 'Database multi-month statuses');
 check(1040000, accounting_balances($conn, 2)['net_paise'], 'Three-month arrears after partial payment');
+$adjustmentBill = (int)mysqli_fetch_row(accounting_query($conn, 'SELECT MAX(id) FROM electricity WHERE user_id=2'))[0];
+$adjustmentKey = str_repeat('a', 32);
+accounting_adjust_paid_bill($conn, 2, 'electricity', $adjustmentBill, 'extra_charges', 1, 'One paise correction', $adjustmentKey);
+accounting_adjust_paid_bill($conn, 2, 'electricity', $adjustmentBill, 'extra_charges', 1, 'One paise correction', $adjustmentKey);
+check(1040001, accounting_balances($conn, 2)['net_paise'], 'Debit adjustment applied once');
+accounting_adjust_paid_bill($conn, 2, 'electricity', $adjustmentBill, 'extra_charges', -1, 'Reverse correction', str_repeat('b', 32));
+check(1040000, accounting_balances($conn, 2)['net_paise'], 'Credit restores outstanding balance');
+try {
+    accounting_adjust_paid_bill($conn, 2, 'electricity', $adjustmentBill - 2, 'rent_amount', -1, 'Credit past amount paid', str_repeat('d', 32));
+    throw new Exception('Credit exceeding balance accepted');
+} catch (InvalidArgumentException $expected) {
+    check(1040000, accounting_balances($conn, 2)['net_paise'], 'Rejected adjustment leaves balance intact');
+}
+try {
+    accounting_adjust_paid_bill($conn, 3, 'electricity', $adjustmentBill, 'extra_charges', 1, 'Wrong owner', str_repeat('c', 32));
+    throw new Exception('Wrong resident adjustment accepted');
+} catch (InvalidArgumentException $expected) { $checks++; }
 check(false, allocate_bulk_payment($conn, 2, '22000', 'UPI', 'utr1', 'receipt1'), 'Receipt replay is idempotent');
 try { allocate_bulk_payment($conn, 2, '22000', 'UPI', 'different-utr', 'receipt1'); throw new Exception('Changed UTR accepted as a replay'); }
 catch (RuntimeException $expected) { $checks++; }

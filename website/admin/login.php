@@ -1,72 +1,48 @@
 <?php
-// admin/login.php - Split-layout Admin Login
-require_once "../db.php";
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
-/* CSRF token */
-if (empty($_SESSION['csrf'])) {
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
-}
-
-// Redirect if already logged in
+require_once '../db.php';
+require_once __DIR__ . '/../backend/includes/auth_controls.php';
+if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+getCsrfToken();
 if (isset($_SESSION['admin'])) {
-    header("Location: dashboard.php");
+    header('Location: dashboard.php');
     exit;
 }
 
-$error = "";
-
+$error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
-        $error = "Session expired or invalid form submission. Please refresh the page.";
-    } else {
-        $username = trim($_POST['username'] ?? '');
-        $password = $_POST['password'] ?? '';
-        
-        if ($username === '' || $password === '') {
-        $error = "Please provide both username and password.";
-    } else {
-        $stmt = mysqli_prepare($conn, "SELECT id, username, password FROM admin WHERE username = ?");
-        if ($stmt) {
-            mysqli_stmt_bind_param($stmt, "s", $username);
-            if (mysqli_stmt_execute($stmt)) {
-                $result = mysqli_stmt_get_result($stmt);
-                
-                if ($result && mysqli_num_rows($result) === 1) {
-                    $admin = mysqli_fetch_assoc($result);
-                    
-                    if (password_verify($password, $admin['password'])) {
-                        @session_regenerate_id(true);
-                        
-                        $_SESSION['admin'] = $admin['username'];
-                        $_SESSION['admin_id'] = (int)$admin['id'];
-                        $_SESSION['login_time'] = time();
-
-                        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-                        $ip_esc = mysqli_real_escape_string($conn, $ip);
-                        $admin_id = (int)$admin['id'];
-                        @mysqli_query($conn, "INSERT INTO login_logs (user_id, user_type, ip_address, login_time) VALUES ($admin_id, 'admin', '$ip_esc', NOW())");
-                        $_SESSION['login_log_id'] = mysqli_insert_id($conn);
-
-                        header("Location: dashboard.php");
-                        exit;
-                    } else {
-                        $error = "Invalid admin username or password.";
-                    }
-                } else {
-                    $error = "Invalid admin username or password.";
-                }
-            } else {
-                $error = "Execution failed: " . mysqli_error($conn);
+    try {
+        if (!verifyCsrfToken($_POST['csrf'] ?? null)) throw new InvalidArgumentException('Reload the page and try again.');
+        $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        if ($username === '' || strlen($username) > 150 || $password === '' || strlen($password) > 1024) {
+            throw new InvalidArgumentException('Invalid Landlord ID or credentials');
+        }
+        $result = auth_login_attempt($conn, $username, 'admin', function () use ($conn, $username, $password) {
+            $account = auth_verify_account($conn, $username, $password, 'admin');
+            return $account ? ['user'=>$account] : null;
+        });
+        if (isset($result['user'])) {
+            $account = $result['user'];
+            $id = (int)$account['id'];
+            session_regenerate_id(true);
+            $_SESSION = ['csrf'=>bin2hex(random_bytes(32)), 'auth_fingerprint'=>auth_web_fingerprint($account['password'])];
+            $_SESSION['admin'] = $account['username'];
+            $_SESSION['admin_id'] = $id;
+            $ip = mysqli_real_escape_string($conn, auth_peer_ip());
+            if (mysqli_query($conn, "INSERT INTO login_logs (user_id,user_type,ip_address,login_time) VALUES ($id,'admin','$ip',NOW())")) {
+                $_SESSION['login_log_id'] = mysqli_insert_id($conn);
             }
-            mysqli_stmt_close($stmt);
-        } else {
-            $error = "Database preparation failed.";
+            $_SESSION['login_time'] = time();
+            header('Location: dashboard.php');
+            exit;
         }
-        }
+        if ($result['limited']) http_response_code(429);
+        $error = 'Invalid Landlord ID or credentials';
+    } catch (InvalidArgumentException $failure) {
+        $error = $failure->getMessage();
+    } catch (Throwable $failure) {
+        error_log('Web sign-in failed: ' . $failure->getMessage());
+        $error = 'Sign-in is temporarily unavailable.';
     }
 }
 ?>
@@ -592,7 +568,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <input type="checkbox" checked>
                         <span>Remember me</span>
                     </label>
-                    <a href="#" class="forgot-link">Forgot Password?</a>
+                    <a href="recover-password.php" class="forgot-link">Forgot Password?</a>
                 </div>
 
                 <button type="submit" name="login" class="btn-submit">

@@ -56,7 +56,7 @@ try {
     echo json_encode([
         'status'=>'success','bills'=>$bills,'claims'=>mysqli_fetch_all($claims,MYSQLI_ASSOC),
         'due'=>accounting_decimal(accounting_balances($conn,$user)['net_paise']),
-        'payee'=>getenv('RMS_UPI_ID') ?: 'nikhil119124-1@oksbi','payee_name'=>HOUSE_NAME,
+        'payee'=>RMS_UPI_PAYEE,'payee_name'=>HOUSE_NAME,
     ]);
 } catch (InvalidArgumentException $error) {
     http_response_code(422);

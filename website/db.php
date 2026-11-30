@@ -5,7 +5,10 @@ require_once __DIR__ . '/backend/includes/payment_forms.php';
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_httponly', '1');
     ini_set('session.use_strict_mode', '1');
-    ini_set('session.cookie_samesite', 'Lax');
+    ini_set('session.cookie_samesite', 'Strict');
+    if (getenv('RMS_ENV') === 'production' || (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')) {
+        ini_set('session.cookie_secure', '1');
+    }
 }
 try {
     $conn = rms_database_connection();
@@ -13,6 +16,11 @@ try {
     error_log('Database connection failed: ' . $failure->getMessage());
     http_response_code(503);
     exit('Database unavailable. Please contact the administrator.');
+}
+$script = str_replace('\\', '/', $_SERVER['SCRIPT_FILENAME'] ?? '');
+if (PHP_SAPI !== 'cli' && !preg_match('~/(?:backend/)?api/~', $script)) {
+    require_once __DIR__ . '/backend/includes/auth_controls.php';
+    auth_web_guard($conn);
 }
 // --- SECURITY & SESSION HELPERS ---
 

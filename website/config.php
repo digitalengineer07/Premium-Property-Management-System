@@ -1,19 +1,20 @@
 <?php
 // config.php - Global configuration for the Rent Manager System
 
-define('HOUSE_NAME', 'Madhav Kunj');
-define('HOUSE_ADDRESS', 'Vastu Estate colony behind RPS residents school, Patna Bihar- 801503');
-define('OWNER_NAME', 'Mr. Pramesh Kumar');
+$dedicatedWorkspace = getenv('RMS_WORKSPACE') !== false;
+define('HOUSE_NAME', getenv('RMS_PROPERTY_NAME') ?: ($dedicatedWorkspace ? 'Rental workspace' : 'Madhav Kunj'));
+define('HOUSE_ADDRESS', getenv('RMS_PROPERTY_ADDRESS') ?: ($dedicatedWorkspace ? '' : 'Vastu Estate colony behind RPS residents school, Patna Bihar- 801503'));
+define('OWNER_NAME', getenv('RMS_OWNER_NAME') ?: ($dedicatedWorkspace ? '' : 'Mr. Pramesh Kumar'));
 define('CURRENCY', '₹');
 if (file_exists(__DIR__ . '/db_credentials.php')) require_once __DIR__ . '/db_credentials.php';
-define('PAYMENT_SECRET_KEY', getenv('RMS_PAYMENT_SECRET') ?: ($RMS_PAYMENT_SECRET ?? ''));
+define('PAYMENT_SECRET_KEY', getenv('RMS_PAYMENT_SECRET') ?: ($dedicatedWorkspace ? '' : ($RMS_PAYMENT_SECRET ?? '')));
 
-// You can add more global settings here
+define('RMS_UPI_PAYEE', getenv('RMS_UPI_ID') ?: ($dedicatedWorkspace ? '' : 'nikhil119124-1@oksbi'));
 define('SYSTEM_NAME', 'Rent Manager');
 define('DEFAULT_RATE', 8.00);
 
 // Secret key for automated tasks (Cron Jobs)
-define('CRON_KEY', 'rms_auth_' . md5(HOUSE_NAME . '2024'));
+define('CRON_KEY', getenv('RMS_CRON_KEY') ?: ($dedicatedWorkspace ? '' : 'rms_auth_' . md5(HOUSE_NAME . '2024')));
 
 /**
  * Format any number or amount into Indian Currency Format with proper comma grouping

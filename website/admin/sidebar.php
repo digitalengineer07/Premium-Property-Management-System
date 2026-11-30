@@ -26,7 +26,7 @@ if (!isset($current_page)) {
             <i class='bx bx-home-alt-2'></i>
         </div>
         <div class="brand-text">
-            <h3>Madhav Kunj</h3>
+            <h3><?= htmlspecialchars(HOUSE_NAME, ENT_QUOTES, "UTF-8") ?></h3>
             <p>Utility Management</p>
         </div>
     </div>
@@ -40,6 +40,9 @@ if (!isset($current_page)) {
         </a>
         <a href="manage-renters.php" class="nav-item <?php echo (in_array($current_page, ['manage-renters.php', 'view-renter.php', 'edit-renter.php', 'payment-history.php', 'user-history.php'])) ? 'active' : ''; ?>">
             <i class='bx bx-user'></i> Manage Residents
+        </a>
+        <a href="resident-invites.php" class="nav-item <?= $current_page === 'resident-invites.php' ? 'active' : '' ?>">
+            <i class='bx bx-envelope'></i> Resident Invites
         </a>
         <a href="electricity-list.php" class="nav-item <?php echo in_array($current_page, ['electricity-list.php', 'update-electricity.php', 'manage-recharges.php']) ? 'active' : ''; ?>">
             <i class='bx bxs-bolt'></i> <span>Electricity Record</span>

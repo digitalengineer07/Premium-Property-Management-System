@@ -189,7 +189,7 @@ $receipt['amount_words'] = numberToWords($total_paid_so_far);
 
 $receipt['charges'] = $charges;
 
-$receipt['upi_id'] = 'madhavkunj@upi';
+$receipt['upi_id'] = (getenv('RMS_WORKSPACE') !== false ? RMS_UPI_PAYEE : 'madhavkunj@upi');
 $receipt['bank_name'] = 'HDFC Bank';
 $receipt['account_holder'] = 'Madhav Kunj Residence';
 ?>

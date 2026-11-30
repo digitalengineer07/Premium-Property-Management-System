@@ -6,7 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
-import axios, { serverUrl, endSession } from '../api';
+import axios, { serverUrl, selectWorkspace, endSession } from '../api';
 
 const { width } = Dimensions.get('window');
 
@@ -57,7 +57,9 @@ const ProfileScreen = ({ navigation }) => {
       });
 
       if (res.data.status === 'success') {
-        Alert.alert('Success', 'Password updated successfully!');
+        selectWorkspace(null);
+        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        Alert.alert('Password updated', 'Sign in again with your new password.');
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
