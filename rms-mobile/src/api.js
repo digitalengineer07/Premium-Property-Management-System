@@ -95,10 +95,10 @@ export function serverUrl(path = '') {
 }
 
 export function profileImageSource(path) {
-  if (!/^uploads\/profiles\/[A-Za-z0-9_. -]+\.(?:jpe?g|png|webp)$/i.test(path || '')) return undefined;
-  const uri = serverUrl('/uploads/profiles/' + encodeURIComponent(path.split('/').pop()));
+  if (!/^view_document\.php\?t=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(path || '')) return undefined;
+  const uri = serverUrl('/' + path);
   const token = session?.apiRoot === serverUrl('/api/') ? session.token : null;
-  return token ? { uri, headers: { Authorization: 'Bearer ' + token } } : undefined;
+  return token ? { uri, cache: 'reload', headers: { Authorization: 'Bearer ' + token } } : undefined;
 }
 
 export function setSession(result) {
@@ -140,7 +140,14 @@ api.interceptors.request.use(async config => {
 
 export async function endSession() {
   try {
-    await api.post(serverUrl('/api/auth/logout.php'));
+    const current = session;
+    if (!current) return;
+    if (current.pending) {
+      try { await current.pending; } catch { /* Logout can revoke using the last refresh token. */ }
+    }
+    await axios.post(current.apiRoot + 'auth/logout.php', { refresh_token: current.refresh }, {
+      headers: { Authorization: 'Bearer ' + current.token }, timeout: 10000,
+    });
   } finally {
     selectWorkspace(null);
   }

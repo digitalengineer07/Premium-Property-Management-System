@@ -5,38 +5,27 @@ session_start();
 
 header('Content-Type: application/json');
 
-$is_authorized = false;
-$auth_token = $_GET['token'] ?? null;
-
-if (isset($_SESSION['admin'])) {
-    $is_authorized = true;
-} elseif ($auth_token) {
-    $qAuth = "SELECT id FROM shared_reports WHERE token = ? AND expires_at > NOW()";
-    $stmtAuth = mysqli_prepare($conn, $qAuth);
-    if ($stmtAuth) {
-        mysqli_stmt_bind_param($stmtAuth, "s", $auth_token);
-        mysqli_stmt_execute($stmtAuth);
-        $resAuth = mysqli_stmt_get_result($stmtAuth);
-        if (mysqli_fetch_assoc($resAuth)) {
-            $is_authorized = true;
-        }
-        mysqli_stmt_close($stmtAuth);
-    }
-}
-
-if (!$is_authorized) {
-    echo json_encode(['error' => 'Unauthorized']);
-    exit;
-}
-
+require_once __DIR__ . '/../backend/includes/report_shares.php';
 $endpoint = $_GET['endpoint'] ?? 'summary';
+$share = null;
+if (isset($_GET['token'])) {
+    $share = rms_report_share($conn, $_GET['token']);
+    if (!$share || !in_array($endpoint, RMS_SHARED_REPORT_SECTIONS, true) ||
+        !in_array($share['report_type'], ['monthly_dashboard', $endpoint], true) ||
+        ($_GET['month'] ?? '') !== $share['billing_period']) {
+        http_response_code(403); exit(json_encode(['error'=>'Report access denied']));
+    }
+} elseif (empty($_SESSION['admin'])) {
+    http_response_code(403); exit(json_encode(['error'=>'Unauthorized']));
+}
 require_once __DIR__ . '/../backend/includes/accounting_reports.php';
-if (in_array($endpoint, ['share','schedule'], true) && (!isset($_SESSION['admin']) || $_SERVER['REQUEST_METHOD'] !== 'POST' || !verifyCsrfToken($_POST['csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')))) { http_response_code(403); echo json_encode(['error'=>'Admin POST and CSRF token required']); exit; }
+if (in_array($endpoint, ['share','revoke_share','schedule'], true) && (!isset($_SESSION['admin']) || $_SERVER['REQUEST_METHOD'] !== 'POST' || !verifyCsrfToken($_POST['csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')))) { http_response_code(403); echo json_encode(['error'=>'Admin POST and CSRF token required']); exit; }
 $month_filter = isset($_GET['month']) && !empty($_GET['month']) && $_GET['month'] !== 'all' ? mysqli_real_escape_string($conn, $_GET['month']) : null;
 
-$rent_where = $month_filter ? " AND month='$month_filter'" : "";
-$elec_where = $month_filter ? " AND month='$month_filter'" : "";
-$elec_alias_where = $month_filter ? " AND e.month='$month_filter'" : "";
+$periodColumn = $share ? 'billing_month' : 'month';
+$rent_where = $month_filter ? " AND $periodColumn='$month_filter'" : "";
+$elec_where = $month_filter ? " AND $periodColumn='$month_filter'" : "";
+$elec_alias_where = $month_filter ? " AND e.$periodColumn='$month_filter'" : "";
 
 try {
     switch ($endpoint) {
@@ -80,7 +69,7 @@ try {
                 SELECT e1.id, u.name, u.room_no, e1.month, (e1.current_reading - e1.previous_reading) as units
                 FROM electricity e1
                 JOIN users u ON e1.user_id = u.id
-                WHERE (e1.current_reading - e1.previous_reading) > 250 " . str_replace("month", "e1.month", $elec_where) . "
+                WHERE (e1.current_reading - e1.previous_reading) > 250 " . ($month_filter ? " AND e1.$periodColumn='$month_filter'" : "") . "
                 ORDER BY units DESC LIMIT 5
             ";
             $res = mysqli_query($conn, $query);
@@ -127,18 +116,25 @@ try {
 
         case 'share':
             if (!rms_app_url('/')) { http_response_code(503); echo json_encode(['error'=>'Configure RMS_APP_URL before sharing reports.']); break; }
+            $reportType = $_POST['report_type'] ?? 'monthly_dashboard';
+            $period = $_POST['billing_period'] ?? ($_GET['month'] ?? date('Y-m'));
+            if (!in_array($reportType, array_merge(['monthly_dashboard'], RMS_SHARED_REPORT_SECTIONS), true) ||
+                !is_string($period) || !preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D', $period)) {
+                http_response_code(400); exit(json_encode(['error'=>'Choose a report and one billing month.']));
+            }
             // Generate a secure token
             $token = bin2hex(random_bytes(16));
             // Expires in 24 hours
             $expires = date('Y-m-d H:i:s', strtotime('+24 hours'));
             $admin_name = $_SESSION['admin'] ?? 'Admin';
             
-            $q = "INSERT INTO shared_reports (token, expires_at, created_by) VALUES (?, ?, ?)";
+            $q = "INSERT INTO shared_reports (token, expires_at, created_by,report_type,billing_period) VALUES (?, ?, ?, ?, ?)";
             $stmt = mysqli_prepare($conn, $q);
             if ($stmt) {
-                mysqli_stmt_bind_param($stmt, "sss", $token, $expires, $admin_name);
+                mysqli_stmt_bind_param($stmt, "sssss", $token, $expires, $admin_name, $reportType, $period);
                 if (mysqli_stmt_execute($stmt)) {
-                    $link = rms_app_url('/admin/shared-report.php?token=' . rawurlencode($token));
+                    $link = $reportType === 'monthly_dashboard' ? rms_app_url('/admin/shared-report.php?token=' . $token) :
+                        rms_app_url('/admin/api_reports.php?' . http_build_query(['endpoint'=>$reportType,'month'=>$period,'token'=>$token]));
                     echo json_encode(['success' => true, 'link' => $link]);
                 } else {
                     echo json_encode(['error' => 'Could not generate link']);
@@ -149,6 +145,13 @@ try {
             }
             break;
 
+        case 'revoke_share':
+            $token = $_POST['share_token'] ?? '';
+            $stmt = $conn->prepare('UPDATE shared_reports SET revoked_at=COALESCE(revoked_at,NOW()) WHERE token=?');
+            $stmt->bind_param('s', $token);
+            if (!$stmt->execute()) throw new RuntimeException('Revocation failed.');
+            echo json_encode(['success'=>true]);
+            break;
         case 'schedule':
             $data = json_decode(file_get_contents('php://input'), true);
             $email = $data['email'] ?? '';

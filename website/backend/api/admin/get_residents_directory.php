@@ -11,29 +11,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-$headers = ['Authorization' => 'Bearer ' . api_request_token()];
-$authHeader = isset($headers['Authorization']) ? $headers['Authorization'] : '';
-if (!$authHeader && isset($_GET['token'])) {
-    $authHeader = "Bearer " . trim($_GET['token']);
-}
-$token = '';
-if (preg_match('/Bearer\s(\S+)/', $authHeader, $matches)) {
-    $token = $matches[1];
-} else if (isset($_POST['token'])) {
-    $token = trim($_POST['token']);
-}
-if (!$token) {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized access. No token provided."]);
-    exit;
-}
-$decoded = api_validate_token($conn, $token);
-if (!$decoded || !isset($decoded['id']) || $decoded['role'] !== 'admin') {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized access. Invalid token or role."]);
-    exit;
-}
-
 try {
     $query = "
         SELECT 
@@ -42,7 +19,7 @@ try {
             name, 
             room_no, 
             phone, 
-            profile_pic, 
+            profile_pic, aadhaar_file, agreement_document, electricity_document, 
             agreement_expiry_date, 
             fixed_rent, 
             fixed_maintenance 
@@ -80,7 +57,10 @@ try {
                 'name' => $row['name'],
                 'room_no' => $row['room_no'],
                 'phone' => $row['phone'],
-                'profile_pic' => $row['profile_pic'] ? $row['profile_pic'] : null,
+                'profile_pic' => SecureDocumentAccess::url($conn,(string)$row['profile_pic'],(int)$row['id'],'profiles'),
+                'aadhaar_file' => SecureDocumentAccess::url($conn,(string)$row['aadhaar_file'],(int)$row['id'],'aadhaar'),
+                'agreement_document' => SecureDocumentAccess::url($conn,(string)$row['agreement_document'],(int)$row['id'],'agreements'),
+                'electricity_document' => SecureDocumentAccess::url($conn,(string)$row['electricity_document'],(int)$row['id'],'documents'),
                 'agreement_expiry_date' => $row['agreement_expiry_date'],
                 'fixed_rent' => (float)$row['fixed_rent'],
                 'fixed_maintenance' => (float)$row['fixed_maintenance'],

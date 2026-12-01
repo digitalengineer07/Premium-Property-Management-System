@@ -36,20 +36,25 @@ header('Content-Disposition: attachment; filename=payments_export_' . date('Y-m-
 $output = fopen('php://output', 'w');
 fputcsv($output, ['Payment ID', 'Date', 'Time', 'Renter Name', 'Room No', 'Bill Type', 'Month', 'Amount', 'Mode', 'Transaction ID', 'Recorded By']);
 
+function csv_literal($value): string {
+    $value = (string)$value;
+    return strspn($value, "=+-@\t\r", 0, 1) ? "'" . $value : $value;
+}
+
 while ($row = mysqli_fetch_assoc($res)) {
     fputcsv($output, [
         $row['id'],
         $row['payment_date'],
         $row['payment_time'],
-        $row['renter_name'],
-        $row['room_no'],
-        $row['bill_type'],
-        $row['month'],
+        csv_literal($row['renter_name']),
+        csv_literal($row['room_no']),
+        csv_literal($row['bill_type']),
+        csv_literal($row['month']),
         $row['paid_amount'],
-        $row['payment_mode'],
-        $row['transaction_id'] ?: $row['sys_tx_id'],
-        $row['admin_name']
-    ]);
+        csv_literal($row['payment_mode']),
+        csv_literal($row['transaction_id'] ?: $row['sys_tx_id']),
+        csv_literal($row['admin_name'] ?? '')
+    ], ',', '"', '');
 }
 fclose($output);
 exit;

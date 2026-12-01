@@ -5,10 +5,12 @@ if ($simpleLogins) {
     putenv('RMS_DB_HOST=127.0.0.1');
     putenv('RMS_DB_PORT=3308');
 }
-putenv('RMS_DB_NAME=renter_rollout_test');
+$testDb = getenv('RMS_ROLLOUT_TEST_DB') ?: 'renter_rollout_test';
+if (!preg_match('/^(?:renter_rollout_test|rms_rollout_test_[a-f0-9]{12})$/D', $testDb)) exit(2);
+putenv('RMS_DB_NAME=' . $testDb);
 require_once __DIR__ . '/../website/db.php';
 require_once __DIR__ . '/../website/admin/allocate_payment.php';
-if (mysqli_fetch_row(accounting_query($conn,'SELECT DATABASE()'))[0] !== 'renter_rollout_test') throw new RuntimeException('Test target mismatch.');
+if (mysqli_fetch_row(accounting_query($conn,'SELECT DATABASE()'))[0] !== $testDb) throw new RuntimeException('Test target mismatch.');
 $suffix = bin2hex(random_bytes(5));
 $password = $simpleLogins ? 'password' : bin2hex(random_bytes(20));
 $hash = password_hash($password,PASSWORD_DEFAULT);
@@ -33,7 +35,12 @@ $stmt = $conn->prepare("INSERT INTO users(username,password,name,room_no,fixed_r
     VALUES(?,?,'Payment Fixture',9903,100,0,0,'2026-01-01',0,'active',0,'arrears')");
 $stmt->bind_param('ss', $paymentUsername, $hash);
 if (!$stmt->execute()) throw new RuntimeException('Cannot create payment fixture.');
-$paymentResident = ['username'=>$paymentUsername, 'id'=>$conn->insert_id];
+$paymentId = $conn->insert_id;
+$formulaName = '=fixture';
+$formulaStmt = $conn->prepare('UPDATE users SET name=? WHERE username=?');
+$formulaStmt->bind_param('ss', $formulaName, $paymentUsername);
+$formulaStmt->execute();
+$paymentResident = ['username'=>$paymentUsername, 'id'=>$paymentId];
 $securityResident = $residents['arrears']['id'];
 $profileFile = "rms-test-$suffix.png";
 $profiles = __DIR__ . '/../website/uploads/profiles';
@@ -44,4 +51,4 @@ accounting_query($conn, "INSERT INTO payment_notifications(user_id,bill_type,bil
     VALUES($securityResident,'total',0,'1.00','test-rejected-$suffix','Total Balance','UPI','test-rejected-$suffix','Rejected')");
 $security = ['profile'=>$profileFile,'dismiss_id'=>mysqli_insert_id($conn)];
 file_put_contents(__DIR__.'/../.rollout-backups/http-fixture.json',json_encode(['payment_resident'=>$paymentResident,'admin'=>$admin,'password'=>$password,'residents'=>$residents,'security'=>$security]));
-echo "Synthetic HTTP fixtures created only in renter_rollout_test.\n";
+echo "Synthetic HTTP fixtures created only in $testDb.\n";

@@ -35,7 +35,7 @@ if (!$decoded || !isset($decoded['id']) || $decoded['role'] !== 'admin') {
 }
 
 try {
-    $sql = "SELECT e.id, u.name, u.profile_pic, e.month, (e.current_reading - e.previous_reading) as units, e.status, e.total_amount, e.created_at 
+    $sql = "SELECT e.id,e.user_id,e.meter_screenshot, u.name, u.profile_pic, e.month, (e.current_reading - e.previous_reading) as units, e.status, e.total_amount, e.created_at 
             FROM electricity e 
             JOIN users u ON e.user_id = u.id 
             ORDER BY e.created_at DESC 
@@ -48,7 +48,8 @@ try {
             $records[] = [
                 'id' => $r['id'],
                 'name' => $r['name'],
-                'profile_pic' => $r['profile_pic'] ? $r['profile_pic'] : null,
+                'profile_pic' => SecureDocumentAccess::url($conn,(string)$r['profile_pic'],(int)$r['user_id'],'profiles'),
+                'meter_screenshot'=>SecureDocumentAccess::url($conn,(string)$r['meter_screenshot'],(int)$r['user_id'],'meter_readings'),
                 'month' => $r['month'],
                 'units' => (int)$r['units'],
                 'status' => $r['status'],

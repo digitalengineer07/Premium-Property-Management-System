@@ -10,7 +10,7 @@ require_once __DIR__ . '/../website/admin/allocate_payment.php';
 require_once __DIR__ . '/../website/backend/includes/billing.php';
 require_once __DIR__ . '/../website/backend/includes/AccountingReconciler.php';
 require_once __DIR__ . '/accounting_test.php';
-accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, fixed_maintenance DECIMAL(12,2) DEFAULT 500, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
+accounting_query($conn, "CREATE TEMPORARY TABLE users (id INT PRIMARY KEY, status VARCHAR(10) DEFAULT 'active',move_out_date DATE NULL, advance_payment DECIMAL(12,2) DEFAULT 0, security_deposit DECIMAL(12,2) DEFAULT 10000, fixed_rent DECIMAL(12,2) DEFAULT 10000, fixed_maintenance DECIMAL(12,2) DEFAULT 500, joining_date DATE DEFAULT '2026-01-01', rent_billing_mode VARCHAR(20) NULL, onboarding_completed INT DEFAULT 0, base_reading INT DEFAULT 0, billing_mode_source VARCHAR(100) NULL) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE rent (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),rent_amount DECIMAL(12,2),status VARCHAR(20),due_date DATE,paid_date DATE) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE electricity (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,month VARCHAR(20),amount DECIMAL(12,2) DEFAULT 0,rent_amount DECIMAL(12,2) DEFAULT 0,maintenance DECIMAL(12,2) DEFAULT 0,dues DECIMAL(12,2) DEFAULT 0,extra_charges DECIMAL(12,2) DEFAULT 0,total_amount DECIMAL(12,2),status VARCHAR(20),elec_status VARCHAR(20),rent_status VARCHAR(20),paid_date DATE,current_reading INT,previous_reading INT,rent_month VARCHAR(20),payment_date DATE,created_at DATETIME,rate_per_unit DECIMAL(12,2),units INT,units_consumed INT,extra_charges_desc VARCHAR(255),due_date DATE,meter_screenshot VARCHAR(255),meter_screenshot_orig VARCHAR(255),meter_screenshot_thumb VARCHAR(255),bill_invoice_id VARCHAR(50)) ENGINE=InnoDB");
 accounting_query($conn, "CREATE TEMPORARY TABLE payments (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT,bill_type VARCHAR(50),bill_id INT,month VARCHAR(50),total_amount DECIMAL(12,2),payment_mode VARCHAR(50),paid_amount DECIMAL(12,2),payment_date DATE,payment_time TIME,transaction_id VARCHAR(100),sys_tx_id VARCHAR(100),verification_hash VARCHAR(64),adjustment_type VARCHAR(30),adjustment_amount DECIMAL(12,2) DEFAULT 0) ENGINE=InnoDB");
@@ -118,7 +118,7 @@ check(1000000, accounting_balances($conn,3)['net_paise'], 'Repeated reversal can
 
 // Opaque authentication sessions, role restrictions, expiry and password-change revocation.
 require_once __DIR__ . '/../website/backend/includes/api_auth.php';
-accounting_query($conn,"ALTER TABLE users ADD username VARCHAR(50), ADD password VARCHAR(255), ADD status VARCHAR(20) DEFAULT 'active'");
+accounting_query($conn,"ALTER TABLE users ADD username VARCHAR(50), ADD password VARCHAR(255)");
 accounting_query($conn,"CREATE TEMPORARY TABLE api_sessions(token_hash CHAR(64) PRIMARY KEY,account_id INT,role VARCHAR(20),password_fingerprint CHAR(64),expires_at DATETIME,revoked_at DATETIME NULL) ENGINE=InnoDB");
 accounting_query($conn,"UPDATE users SET username='test',password='hash-one' WHERE id=1");
 $token = api_issue_token($conn, 1, 'resident', 'hash-one');
@@ -237,4 +237,17 @@ for ($i = 0; $i < 2; $i++) {
 $issues = array_column(AccountingReconciler::reconcileRenter($conn, 81)['mismatches'], 'drift_paise', 'field');
 check(-1, $issues['excess reversal leg'], 'Duplicate reversal is one excess negative paise');
 check(-1, $issues['deposit liability'], 'Excess refund is isolated from wallet and rent');
+accounting_query($conn, "UPDATE users SET status='inactive', move_out_date='2026-02-28' WHERE id=7");
+try {
+    $generate('2026-03', 'March 2026');
+    throw new LogicException('Generated a bill after move-out.');
+} catch (InvalidArgumentException $e) {
+    check('Regular billing is closed for this tenancy.', $e->getMessage(), 'Tenant lock protects billing after move-out');
+}
+accounting_query($conn, "UPDATE users SET status='inactive',move_out_date='2026-01-31',rent_billing_mode='advance' WHERE id=81");
+$finalInput = array_replace($input, ['bill_date'=>'2026-02-01','bill_month'=>'2026-01',
+    'final_bill'=>1,'rent_amount'=>'0','maintenance'=>'500','previous_reading'=>'0','current_reading'=>'1']);
+$final = accounting_atomic($conn, fn()=>accounting_validate_bill($conn, 81, $finalInput));
+check(true, $final['final_bill'], 'Explicit final bill settles the move-out month');
+check('0.00', $final['values']['rent_amount'], 'Final advance invoice has no next-month rent');
 echo "$checks total unit and database checks passed\n";

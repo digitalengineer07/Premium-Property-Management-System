@@ -17,7 +17,7 @@
             <div class="dev-banner"></div>
             <div class="dev-profile-section">
                 <div class="dev-img-wrapper">
-                    <img src="../assets/img/nikhil.png?v=<?php echo time(); ?>" alt="Nikhil Kr.">
+                    <img src="../developer-photo.php?v=<?php echo time(); ?>" alt="Nikhil Kr.">
                 </div>
                 <div class="dev-info">
                     <h1 class="dev-name">Nikhil Kr. <i class='bx bxs-check-circle' style='color:#624bff; font-size:24px;'></i></h1>

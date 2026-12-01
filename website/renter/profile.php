@@ -23,7 +23,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
 
     if (!isset($_POST['csrf']) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
         $errmsg = "Invalid form submission (CSRF).";
-        file_put_contents('test_log.txt', "CSRF Failed\n", FILE_APPEND);
     } else {
         $name = trim($_POST['name'] ?? '');
         $phone = trim($_POST['phone'] ?? '');
@@ -32,64 +31,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
 
         // Basic validation
         if ($name === '') $errmsg = "Name cannot be empty.";
-        if ($name === '') file_put_contents('test_log.txt', "Name empty\n", FILE_APPEND);
 
         // handle cropped profile pic upload
         $profileUploadedPath = null;
         if (empty($errmsg) && !empty($_POST['cropped_image'])) {
-            file_put_contents('test_log.txt', "Cropped image received length: " . strlen($_POST['cropped_image']) . "\n", FILE_APPEND);
-            $data = $_POST['cropped_image'];
-            if (preg_match('/^data:image\/(\w+);base64,/', $data, $type)) {
-                $data = substr($data, strpos($data, ',') + 1);
-                $type = strtolower($type[1]); // jpg, png, etc
-
-                if (!in_array($type, ['jpg', 'jpeg', 'png', 'webp'])) {
-                    $errmsg = "Invalid image type after crop.";
-                } else {
-                    $data = base64_decode($data);
-                    if ($data === false) {
-                        $errmsg = "Image data is corrupted.";
-                    } else {
-                        $safe = $user_id . "_profile_" . time() . ".jpg";
-                        $dest = __DIR__ . "/../uploads/profiles/";
-                        if (!is_dir($dest)) mkdir($dest, 0777, true);
-                        if (!file_put_contents($dest . $safe, $data)) {
-                            $errmsg = "Failed to save cropped image.";
-                        } else {
-                            chmod($dest . $safe, 0644);
-                            $profileUploadedPath = "uploads/profiles/" . $safe;
-                        }
-                    }
+            require_once __DIR__ . '/../backend/includes/workspace_images.php';
+            try {
+                $data = $_POST['cropped_image'];
+                if (!is_string($data) || strlen($data) > 6990540 ||
+                    !preg_match('~^data:image/(?:jpe?g|png|webp);base64,~i', $data, $header)) {
+                    throw new InvalidArgumentException('Invalid cropped image or file exceeds 5 MB.');
                 }
-            } else {
-                $errmsg = "Invalid image format.";
+                $bytes = base64_decode(substr($data, strlen($header[0])), true);
+                if ($bytes === false) throw new InvalidArgumentException('Invalid image encoding.');
+                $profileUploadedPath = SecureDocumentAccess::profileBytes($conn,$user_id,$bytes);
+            } catch (Throwable $e) {
+                $errmsg = $e instanceof InvalidArgumentException ? $e->getMessage() : 'Image processing unavailable.';
             }
         }
 
         // handle aadhaar upload (image or pdf)
         $aadhaarPath = null;
         if (empty($errmsg) && !empty($_FILES['aadhaar']) && $_FILES['aadhaar']['error'] !== UPLOAD_ERR_NO_FILE) {
-            $f = $_FILES['aadhaar'];
-            if ($f['error'] !== UPLOAD_ERR_OK) $errmsg = "Aadhaar upload error.";
-            else {
-                $allowedMimes = ['image/jpeg'=>'jpg','image/png'=>'png','application/pdf'=>'pdf'];
-                $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                $mime = finfo_file($finfo, $f['tmp_name']);
-                finfo_close($finfo);
-                if (!isset($allowedMimes[$mime])) $errmsg = "Aadhaar must be JPG/PNG or PDF.";
-                elseif ($f['size'] > 5*1024*1024) $errmsg = "Aadhaar file must be < 5MB.";
-                else {
-                    $ext = $allowedMimes[$mime];
-                    $safe = $user_id . "_aadhaar_" . time() . "." . $ext;
-                    $dest = __DIR__ . "/../uploads/aadhaar/";
-                    if (!is_dir($dest)) mkdir($dest,0777,true);
-                    if (!move_uploaded_file($f['tmp_name'], $dest . $safe)) $errmsg = "Failed to save Aadhaar file.";
-                    else {
-                        chmod($dest . $safe, 0644);
-                        $aadhaarPath = "uploads/aadhaar/" . $safe;
-                    }
-                }
-            }
+            try { $aadhaarPath = SecureDocumentAccess::upload($conn,$user_id,'aadhaar',$_FILES['aadhaar']); }
+            catch (Throwable $e) { $errmsg = 'Unable to store Aadhaar document.'; }
         }
 
         // Update DB
@@ -118,16 +83,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_profile'])) {
             }
 
             if (!$stmt) {
-                file_put_contents('test_log.txt', "DB Prepare failed: " . mysqli_error($conn) . "\n", FILE_APPEND);
             } else {
                 if (mysqli_stmt_execute($stmt)) {
-                    file_put_contents('test_log.txt', "DB Execute Success\n", FILE_APPEND);
                     $success = "Profile updated successfully.";
                     
                     // Update session name if it changed
                     $_SESSION['user_name'] = $name;
                 } else {
-                    file_put_contents('test_log.txt', "DB Execute Failed: " . mysqli_stmt_error($stmt) . "\n", FILE_APPEND);
                     $errmsg = "Database update failed.";
                 }
                 mysqli_stmt_close($stmt);

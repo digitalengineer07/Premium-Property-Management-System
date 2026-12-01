@@ -1,3 +1,4 @@
+import { openPrivateDocument } from '../openPrivateDocument';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, SafeAreaView, Platform, StatusBar, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,7 +26,8 @@ export default function ElectricityRecordsScreen({ navigation }) {
   };
 
   const renderItem = ({ item, index }) => (
-    <View style={styles.recordItem}>
+    <TouchableOpacity style={styles.recordItem} disabled={!item.meter_screenshot}
+      onPress={() => openPrivateDocument('/api/admin/get_all_electricity.php', 'meter_screenshot', item.id)}>
       <View style={styles.recordAvatarWrapper}>
         <View style={[styles.recordAvatar, { backgroundColor: ['#E0F2FE', '#D1FAE5', '#FCE7F3', '#E0E7FF'][index % 4] }]}>
           {item.profile_pic ? (
@@ -45,7 +47,7 @@ export default function ElectricityRecordsScreen({ navigation }) {
         </Text>
       </View>
       <Text style={styles.recordAmount}>₹{item.amount.toLocaleString('en-IN')}</Text>
-    </View>
+    </TouchableOpacity>
   );
 
   return (

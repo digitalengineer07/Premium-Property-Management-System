@@ -32,41 +32,14 @@ if ($fileExt === null) {
     exit;
 }
 
-// Ensure Upload Directory Exists
-$uploadDir = __DIR__ . "/../../../uploads/documents/";
-if (!is_dir($uploadDir)) {
-    mkdir($uploadDir, 0755, true);
+try {
+    $dbPath = SecureDocumentAccess::upload($conn,$user_id,'aadhaar',$file);
+    $stmt=$conn->prepare('UPDATE users SET aadhaar_file=? WHERE id=?');
+    $stmt->bind_param('si',$dbPath,$user_id);
+    if (!$stmt->execute()) throw new RuntimeException();
+    echo json_encode(['status'=>'success','message'=>'Document uploaded successfully.',
+        'file_path'=>SecureDocumentAccess::url($conn,$dbPath,$user_id)]);
+} catch (Throwable $e) {
+    http_response_code($e instanceof InvalidArgumentException ? 400 : 503);
+    echo json_encode(['status'=>'error','message'=>'Unable to store document.']);
 }
-
-// Generate unique filename to avoid overwrites
-$newFileName = "aadhar_" . $user_id . "_" . bin2hex(random_bytes(16)) . "." . $fileExt;
-$destPath = $uploadDir . $newFileName;
-$dbPath = "uploads/documents/" . $newFileName; // Path relative to root for DB
-
-if (move_uploaded_file($fileTmpName, $destPath)) {
-    try {
-        // Update database
-        $stmt = mysqli_prepare($conn, "UPDATE users SET aadhaar_file = ? WHERE id = ?");
-        mysqli_stmt_bind_param($stmt, "si", $dbPath, $user_id);
-        
-        if (mysqli_stmt_execute($stmt)) {
-            echo json_encode([
-                "status" => "success",
-                "message" => "Document uploaded successfully.",
-                "file_path" => $dbPath
-            ]);
-        } else {
-            throw new Exception("Database update failed.");
-        }
-        mysqli_stmt_close($stmt);
-
-    } catch (Throwable $e) {
-        unlink($destPath);
-        http_response_code(500);
-        echo json_encode(["status" => "error", "message" => "Failed to update record"]);
-    }
-} else {
-    http_response_code(500);
-    echo json_encode(["status" => "error", "message" => "Failed to move uploaded file."]);
-}
-?>

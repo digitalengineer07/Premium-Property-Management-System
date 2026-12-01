@@ -1,4 +1,5 @@
 """Exercise real handlers on the clone-only local test server; never production."""
+import hashlib, hmac, os, time, subprocess
 import base64, http.cookiejar, json, re, secrets, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 
@@ -93,13 +94,40 @@ check(status == 404, 'Other renter profile denied')
 status, _ = request(security_client, 'onboarding-guide.php?id=' + str(target['id']))
 check(status == 404, 'Other renter onboarding denied')
 download = 'view_document.php?folder=profiles&file=' + fixture['security']['profile']
-check(request(security_client, download)[0] == 404, 'Other renter profile download denied')
+check(request(security_client, download)[0] == 403, 'Unsigned document requests are denied')
 owner_client = client()
 login(owner_client, 'login.php', target['username'])
-check(request(owner_client, download)[0] == 200, 'Owner can download their profile image')
+_, dashboard = request(owner_client,'renter/dashboard.php')
+signed = re.search(r'view_document\.php\?t=[A-Za-z0-9_.-]+',dashboard)[0]
+expected_image = (Path(__file__).resolve().parents[1]/'website/uploads/profiles'/fixture['security']['profile']).read_bytes()
+with owner_client.open(BASE + signed) as response:
+    check(response.status == 200 and response.read() == expected_image, 'Owner receives exact migrated file bytes')
+    check(response.headers['Content-Disposition'].startswith('inline;') and response.headers['X-Frame-Options']=='DENY'
+          and response.headers['X-Content-Type-Options']=='nosniff' and 'private, no-store' in response.headers['Cache-Control'],
+          'Private image response headers')
+for viewer in (anonymous,security_client,admin):
+    status, body = request(viewer,signed)
+    check(status == 403 and not body, 'Signed link is restricted to its authenticated viewer')
 direct_download = 'uploads/profiles/' + fixture['security']['profile']
-check(request(security_client, direct_download)[0] == 404, 'Other renter direct upload URL denied')
-check(request(owner_client, direct_download)[0] == 200, 'Owner can use protected upload URL')
+for viewer in (owner_client,security_client):
+    check(request(viewer,direct_download)[0]==403,'Direct legacy image denied')
+grant_body,signature = signed.split('=')[1].split('.')
+claims=json.loads(base64.urlsafe_b64decode(grant_body+'=='))
+check(0 <= claims['exp']-int(time.time()) <= 60, 'Document grant lifetime at most sixty seconds')
+def fixture_grant(**changes):
+    def b64(raw): return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+    encoded=b64(json.dumps({**claims,**changes}).encode())
+    secret=os.getenv('RMS_DOC_SIGNING_SECRET') or os.environ['RMS_PAYMENT_SECRET']
+    return 'view_document.php?t='+encoded+'.'+b64(hmac.digest(secret.encode(),encoded.encode(),'sha256'))
+for invalid in (fixture_grant(exp=int(time.time())-1),fixture_grant(path='../outside'),
+                signed[:-1]+('A' if signed[-1]!='A' else 'B')):
+    status, body=request(owner_client,invalid)
+    check(status==403 and not body,'Invalid document grant rejected without bytes')
+public_root=Path(__file__).resolve().parents[1]/'website'
+guard=subprocess.run([r'C:\xampp\php\php.exe','-r',
+    "require 'website/backend/includes/SecureDocumentAccess.php'; try { SecureDocumentAccess::getStorageRoot(); } catch (RuntimeException $e) { exit(0); } exit(1);"],
+    cwd=public_root.parent,env={**os.environ,'RMS_UPLOAD_DIR':str(public_root)})
+check(guard.returncode==0,'Reject storage inside public website')
 _, profile_html = request(web_resident, 'renter/profile.php')
 resident_csrf = hidden(profile_html, 'csrf')
 for path in ('dashboard.php', 'my-bills.php', 'my-payments.php', 'payment-history.php'):
@@ -168,6 +196,21 @@ _,body=request(opener,ledger,token=resident_token)
 state=json.loads(body)
 entry=next(row for row in state['claims'] if row['sys_tx_id']==ref)
 check(entry['status']=='Pending' and state['due']=='22099.99','Unverified claim does not change balance')
+def reconcile_csv(lines):
+    boundary = secrets.token_hex(16)
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="bank_statement"; filename="fixture.csv"\r\n'
+            f'Content-Type: text/csv\r\n\r\n{lines}\r\n--{boundary}--\r\n').encode()
+    req = urllib.request.Request(BASE+'admin/api_reconcile.php',data=body,
+        headers={'Content-Type':'multipart/form-data; boundary='+boundary})
+    with admin.open(req, timeout=8) as result:
+        return json.load(result)
+columns = 'Date,Balance,UTR,Credit\n'
+statement = '2026-01-31,99000.99,' + claim['utr'] + ',100.01'
+reconciled = reconcile_csv(columns+statement)
+check(reconciled['matches_found'] == 1 and reconciled['matches'][0]['notification_id'] == int(entry['id']),
+      'Bank match uses reference and exact named credit despite larger balance')
+ambiguous = reconcile_csv(columns+statement+'\n'+statement)
+check(ambiguous['matches_found'] == 0 and len(ambiguous['manual_review']) == 2, 'Repeated bank reference needs review')
 _,html=request(admin,'admin/payment-verifications.php')
 request(admin,'admin/payment-verifications.php',{'csrf':hidden(html,'csrf'),'id':entry['id'],'action':'approve'})
 _,body=request(opener,ledger,token=resident_token)
@@ -184,12 +227,25 @@ try:
         raise AssertionError('Identity upload accepted text as an image')
 except urllib.error.HTTPError as error:
     check(error.code == 400 and 'Invalid file format' in error.read().decode(), 'Identity upload checks actual file contents')
-with admin.open(BASE + 'admin/download.php?type=electricity&user_id=' + str(resident_id), timeout=8) as download:
-    check(download.headers['Content-Type'] == 'image/png' and download.read().startswith(b'\x89PNG'),
+_, admin_profile=request(admin,'admin/view-renter.php?id='+str(resident_id))
+admin_link=re.search(r'admin/download\.php\?t=[A-Za-z0-9_.-]+',admin_profile)[0]
+with admin.open(BASE + admin_link, timeout=8) as download:
+    check(download.headers['Content-Type'] == 'image/png' and download.read()==expected_image,
           'Download detects and serves the fixture image')
     check(download.headers['Content-Disposition'].startswith('attachment;')
           and download.headers['X-Content-Type-Options'] == 'nosniff'
-          and download.headers['Cache-Control'] == 'private, no-store', 'Download is a private non-sniffable attachment')
+          and 'private, no-store' in download.headers['Cache-Control'], 'Download is a private non-sniffable attachment')
+pdf=b'%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n'
+upload_body=(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="fixture.pdf"\r\n'
+             'Content-Type: application/pdf\r\n\r\n').encode()+pdf+f'\r\n--{boundary}--\r\n'.encode()
+upload=urllib.request.Request(BASE+'api/resident/upload_aadhar.php',data=upload_body,headers={
+    'Authorization':'Bearer '+resident_token,'Content-Type':'multipart/form-data; boundary='+boundary})
+with opener.open(upload,timeout=8) as response:
+    pdf_link=json.load(response)['file_path']
+with opener.open(urllib.request.Request(BASE+pdf_link,headers={'Authorization':'Bearer '+resident_token})) as response:
+    check(response.read()==pdf and response.headers['Content-Disposition'].startswith('attachment;'),
+          'Uploaded PDF is returned as an authenticated attachment')
+check(request(anonymous,pdf_link)[0]==403, 'Mobile PDF requires bearer or owner session')
 request(opener,'api/auth/logout.php',{},resident_token,True)
 check(request(opener,'api/resident/dashboard_stats.php',token=resident_token)[0]==401,'Logged-out token revoked')
 # Hold a real payment transaction open until InnoDB reports the delete handler waiting behind it.
@@ -209,7 +265,8 @@ port = os.getenv('RMS_DB_PORT', '3306')
 worker_code = '''
 require 'website/db.php';
 require 'website/admin/allocate_payment.php';
-if ($conn->query('SELECT DATABASE()')->fetch_row()[0] !== 'renter_rollout_test') exit(2);
+$db = $conn->query('SELECT DATABASE()')->fetch_row()[0];
+if (!preg_match('/^(?:renter_rollout_test|rms_rollout_test_[a-f0-9]{12})$/D',$db)) exit(2);
 $conn->begin_transaction();
 $reference = 'accept-' . bin2hex(random_bytes(10));
 accounting_specific_payment($conn,(int)$argv[1],'electricity',(int)$argv[2],'60.00','Cash',$reference,$reference);
@@ -218,7 +275,9 @@ fflush(STDOUT);
 if (trim((string)fgets(STDIN)) !== 'commit') exit(3);
 $conn->commit();
 '''
-worker_env = dict(os.environ, RMS_ENV='development', RMS_DB_NAME='renter_rollout_test',
+test_db = os.getenv('RMS_ROLLOUT_TEST_DB','renter_rollout_test')
+assert re.fullmatch(r'renter_rollout_test|rms_rollout_test_[a-f0-9]{12}', test_db)
+worker_env = dict(os.environ, RMS_ENV='development', RMS_DB_NAME=test_db,
                   RMS_DB_HOST='127.0.0.1', RMS_DB_PORT=port, RMS_DB_USER='root', RMS_DB_PASSWORD='')
 with subprocess.Popen([php, '-r', worker_code, str(payer['id']), str(invoice_id)],
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=worker_env,
@@ -251,16 +310,63 @@ invoice_path = 'renter/invoice.php?id=' + str(invoice_id)
 status, invoice = request(resident, invoice_path)
 check(status == 200 and 'data-upi="' in invoice, 'Partially paid invoice survives deletion')
 link = unescape(re.search(r'data-upi="([^"]+)"', invoice)[1])
-qr = unescape(re.search(r'<img src="(https://api\.qrserver\.com/[^"]+)"', invoice)[1])
+qr = unescape(re.search(r'data-payment-qr="([^"]+)"', invoice)[1])
 def query(uri):
     return urllib.parse.parse_qs(urllib.parse.urlsplit(uri).query)
-check(query(link)['am'] == ['40.00'] and query(qr)['data'] == [link], 'QR and mobile link both request exactly 40.00')
+check(query(link)['am'] == ['40.00'] and qr == link and 'api.qrserver.com' not in invoice, 'QR and mobile link both request exactly 40.00')
 _, html = request(admin, 'admin/electricity-list.php')
 status, body = request(admin, 'admin/mark-paid.php', dict(payment, id=invoice_id, paid_amount='40.00',
                        csrf=hidden(html,'csrf'), payment_request_id=hidden(html,'payment_request_id')))
 check(status == 200 and json.loads(body).get('success') is True, 'Settle remaining 40.00')
 status, invoice = request(resident, invoice_path)
 check(status == 200 and 'Total Billed' in invoice and all(part not in invoice for part in
-      ('data-upi="', 'id="payment-qr-section"', 'upi://pay', '> Pay Now', 'api.qrserver.com')),
+      ('data-upi="', 'data-payment-qr="', 'id="payment-qr-section"', 'upi://pay', '> Pay Now', 'api.qrserver.com')),
       'Settled invoice has no payment controls or payment URLs')
+import csv, io
+status, output = request(admin, 'admin/export_payments.php?user_id=' + str(payer['id']))
+cells = list(csv.DictReader(io.StringIO(output)))
+check(status == 200 and cells and all(row['Renter Name'] == "'=fixture" for row in cells), 'Export neutralizes resident formula cells')
+check(request(resident, 'admin/download-agreement.php?id=' + str(resident_id))[0] == 403, 'Foreign agreement returns 403')
+check(request(admin,'admin/manage-reminders.php',{'action':'disable_all'})[0] == 403,'Reminder POST requires CSRF')
+# A report grant authorizes a single month and the selected report, even for a signed-in viewer.
+status, body = request(admin, 'admin/api_reports.php?endpoint=share',
+                       {'csrf':csrf,'report_type':'summary','billing_period':'2026-01'})
+check(status == 200 and json.loads(body).get('success'), 'Create monthly summary share')
+share_url = urllib.parse.urlsplit(json.loads(body)['link'])
+share_token = urllib.parse.parse_qs(share_url.query)['token'][0]
+shared = 'admin/api_reports.php?token=' + share_token
+check(request(anonymous,shared+'&endpoint=summary&month=2026-01')[0] == 200, 'Read approved report and period')
+for suffix in ('&endpoint=summary&month=2026-02','&endpoint=aging&month=2026-01','&endpoint=months'):
+    check(request(anonymous,shared+suffix)[0] == 403, 'Shared report blocks range or endpoint expansion')
+request(admin,'admin/api_reports.php?endpoint=revoke_share', {'csrf':csrf,'share_token':share_token})
+check(request(anonymous,shared+'&endpoint=summary&month=2026-01')[0] == 403, 'Revoked share is no longer readable')
+check(request(admin,'admin/upload-dev-photo.php',{})[0] == 403, 'Developer asset upload requires CSRF')
+check(request(anonymous,'admin/schema.json')[0] == 403, 'Public schema download is denied')
+# Test DB constraints independently of the form's own duplicate checks.
+def fixture_sql(statement, succeeds=True):
+    run = subprocess.run([mysql,'--protocol=TCP','-h127.0.0.1','-P'+port,'-uroot',test_db,'-BN',
+                          '-e',statement], capture_output=True,text=True)
+    if succeeds and run.returncode:
+        raise AssertionError(run.stderr)
+    return run
+for role,actor,action in [('admin',None,'DOWNLOAD'),('renter',target['id'],'VIEW'),('renter',target['id'],'UPLOAD'),
+                          ('renter',target['id'],'DOWNLOAD'),('renter',0,'DENIED'),('renter',source['id'],'DENIED')]:
+    actor_filter='' if actor is None else f' AND actor_id={actor}'
+    result=fixture_sql(f"SELECT COUNT(*) FROM document_access_logs WHERE actor_role='{role}' AND action='{action}'"
+        f" AND renter_id={target['id']} AND ip_address='127.0.0.1'{actor_filter}")
+    check(int(result.stdout.strip())>0, 'Audit records authorized and denied document operations')
+rent_insert = f"INSERT INTO rent(user_id,month,rent_amount,status,due_date) VALUES({payer['id']},'March 2026',100,'Due','2026-03-31')"
+fixture_sql(rent_insert)
+duplicate = fixture_sql(rent_insert.replace('March 2026','2026-03'), False)
+check(duplicate.returncode != 0 and '1062' in duplicate.stderr,'DB enforces canonical rent month across spellings')
+ref = str(100000000000 + secrets.randbelow(900000000000))
+insert = ("INSERT INTO payment_notifications(user_id,transaction_id,amount,bill_type,sys_tx_id,status) "
+          f"VALUES({payer['id']},'{ref}',0.01,'total','fixture-{ref}','Pending')")
+fixture_sql(insert)
+duplicate = fixture_sql(insert.replace(",'Pending'", ",'Approved'"),False)
+check(duplicate.returncode != 0 and '1062' in duplicate.stderr,'DB enforces one active claim reference')
+fixture_sql(f"UPDATE payment_notifications SET status='Rejected' WHERE transaction_id='{ref}'")
+fixture_sql(insert.replace('fixture-', 'retry-'))
+check(fixture_sql(f"SELECT COUNT(*) FROM payment_notifications WHERE transaction_id='{ref}'").stdout.strip() == '2',
+      'Rejected claim remains in history and its reference can be resubmitted')
 print(f'{checks} HTTP checks passed')

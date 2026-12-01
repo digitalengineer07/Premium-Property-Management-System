@@ -1,10 +1,7 @@
 <?php
-require_once "../db.php";
-session_start();
-
-if (!isset($_SESSION['admin'])) {
-    die("Unauthorized access.");
-}
+if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
+if (!getenv('RMS_DB_NAME')) { fwrite(STDERR, "Set RMS_DB_NAME to the intended schema.\n"); exit(1); }
+require_once __DIR__ . '/../website/db.php';
 
 $schema = [
     'tables' => []
@@ -56,13 +53,4 @@ while ($table_row = mysqli_fetch_array($tables_result)) {
     $schema['tables'][$table_name]['create_statement'] = $create_row[1];
 }
 
-$json = json_encode($schema, JSON_PRETTY_PRINT);
-file_put_contents(__DIR__ . '/schema.json', $json);
-
-echo "<div style='font-family: sans-serif; padding: 40px; background: var(--bg-main); border-radius: 12px; max-width: 600px; margin: 40px auto; border: 1px solid var(--border); text-align: center;'>";
-echo "<div style='font-size: 40px; margin-bottom: 20px;'>✅</div>";
-echo "<h2 style='color: var(--text-dark); margin-top: 0;'>Schema Generated Successfully!</h2>";
-echo "<p style='color: var(--text-gray);'>The current database structure has been exported to <strong>schema.json</strong>.</p>";
-echo "<a href='db-sync.php' style='display: inline-block; padding: 10px 20px; background: #624BFF; color: white; text-decoration: none; border-radius: 8px; font-weight: 600; margin-top: 20px;'>Go to Sync Tool</a>";
-echo "</div>";
-?>
+echo json_encode($schema, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), PHP_EOL;

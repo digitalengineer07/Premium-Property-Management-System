@@ -2,21 +2,14 @@
 // admin/shared-report.php
 require_once "../db.php";
 
+require_once __DIR__ . '/../backend/includes/report_shares.php';
 $token = $_GET['token'] ?? '';
-if (empty($token)) {
-    die("Invalid or missing sharing token.");
+$shared_info = rms_report_share($conn, $token);
+if (!$shared_info || $shared_info['report_type'] !== 'monthly_dashboard') {
+    http_response_code(403); exit('This sharing link has expired or is invalid.');
 }
-
-$q = "SELECT created_by, expires_at FROM shared_reports WHERE token = ? AND expires_at > NOW()";
-$stmt = mysqli_prepare($conn, $q);
-mysqli_stmt_bind_param($stmt, "s", $token);
-mysqli_stmt_execute($stmt);
-$res = mysqli_stmt_get_result($stmt);
-$shared_info = mysqli_fetch_assoc($res);
-
-if (!$shared_info) {
-    die("This sharing link has expired or is invalid.");
-}
+header('Referrer-Policy: no-referrer');
+header('Cache-Control: private, no-store');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -239,20 +232,10 @@ if (!$shared_info) {
 
     // Filters
     const monthSelector = document.getElementById('monthSelector');
-    document.querySelectorAll('.filter-btn[data-range]').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            document.querySelectorAll('.filter-btn[data-range]').forEach(b => b.classList.remove('active'));
-            e.target.classList.add('active');
-            let range = e.target.getAttribute('data-range');
-            monthSelector.value = 'all'; // reset month selector
-            fetchData(range, 'all');
-        });
-    });
-
-    monthSelector.addEventListener('change', (e) => {
-        document.querySelectorAll('.filter-btn[data-range]').forEach(b => b.classList.remove('active'));
-        fetchData('all', e.target.value);
-    });
+    const sharedMonth = <?= json_encode($shared_info['billing_period']) ?>;
+    monthSelector.replaceChildren(new Option(sharedMonth, sharedMonth));
+    monthSelector.disabled = true;
+    document.querySelectorAll('.filter-btn[data-range]').forEach(button => { button.disabled = true; });
 
     function formatCur(val) {
         return val === null ? 'Not recorded' : '₹' + Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -260,7 +243,7 @@ if (!$shared_info) {
 
     const authToken = "<?php echo $token; ?>";
 
-    async function fetchData(range = 'last_3_months', month = 'all') {
+    async function fetchData(range = 'last_3_months', month = sharedMonth) {
         try {
             // 1. Fetch Summary
             const sumRes = await fetch(`api_reports.php?endpoint=summary&range=${range}&month=${month}&token=${authToken}`);
@@ -454,21 +437,7 @@ if (!$shared_info) {
     }
 
     // Initial load
-    async function init() {
-        try {
-            const mRes = await fetch(`api_reports.php?endpoint=months&token=${authToken}`);
-            const months = await mRes.json();
-            const sel = document.getElementById('monthSelector');
-            months.forEach(m => {
-                let opt = document.createElement('option');
-                opt.value = m;
-                opt.innerText = m;
-                sel.appendChild(opt);
-            });
-        } catch(e) { console.error("Could not load months"); }
-        fetchData();
-    }
-    init();
+    fetchData();
 
 </script>
 

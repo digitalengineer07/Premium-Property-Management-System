@@ -24,6 +24,7 @@ function auth_schema_statements(): array {
         "CREATE TABLE IF NOT EXISTS auth_refresh_sessions (
             refresh_hash CHAR(64) PRIMARY KEY, access_hash CHAR(64) NOT NULL UNIQUE,
             account_id INT NOT NULL, role VARCHAR(20) NOT NULL, password_fingerprint CHAR(64) NOT NULL,
+            family_id CHAR(64) NOT NULL, consumed_at DATETIME NULL, INDEX ix_refresh_family(family_id),
             expires_at DATETIME NOT NULL, INDEX(account_id,role), INDEX(expires_at)
         ) ENGINE=InnoDB",
         "CREATE TABLE IF NOT EXISTS admin_password_resets (

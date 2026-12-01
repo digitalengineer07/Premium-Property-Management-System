@@ -18,7 +18,10 @@ for (const [slug, payee, amount] of [['north', 'north-house@upi', '123.45'], ['s
         if (!nodes.has(id)) nodes.set(id, { style: {}, parentElement: { style: {} } });
         return nodes.get(id);
     }};
-    const context = vm.createContext({ document, window: { innerWidth: 400, addEventListener() {} }, localStorage: { getItem() { return null; }, setItem() {} }, setInterval() {} });
+    const context = vm.createContext({ TextEncoder, document, window: { innerWidth: 400, addEventListener() {} }, localStorage: { getItem() { return null; }, setItem() {} }, setInterval() {} });
+    for (const file of ['vendor/toqr/toqr.js','payment-qr.js']) {
+        vm.runInContext(fs.readFileSync(path.join(root, 'website/assets/js', file), 'utf8'), context);
+    }
     for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
         if (/function (openPaymentModal|showOwnerScannerInline)\(/.test(script)) vm.runInContext(script, context);
     }
@@ -30,7 +33,9 @@ for (const [slug, payee, amount] of [['north', 'north-house@upi', '123.45'], ['s
     assert.equal(link.searchParams.get('am'), amount);
     for (const ownerScanner of [false, true]) {
         if (ownerScanner) context.showOwnerScannerInline();
-        assert.equal(new URL(nodes.get('dynamicQR').src).searchParams.get('data'), link.href);
+        const encoded = nodes.get('dynamicQR').src;
+        assert(encoded.startsWith('data:image/svg+xml;'));
+        assert.equal(encoded, context.paymentQrImage(link.href));
     }
 }
 console.log('Dashboard QR, alternate scanner and deep link passed for two landlords.');

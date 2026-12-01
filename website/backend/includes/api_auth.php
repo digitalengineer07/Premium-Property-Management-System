@@ -23,26 +23,49 @@ function api_issue_token($conn, int $id, string $role, string $passwordHash): st
     return $token;
 }
 
-function api_issue_session($conn, int $id, string $role, string $passwordHash, ?string $expiry = null): array {
-    $token = api_issue_token($conn, $id, $role, $passwordHash);
-    $refresh = api_workspace_prefix() . bin2hex(random_bytes(32));
-    $hash = hash('sha256', $refresh);
-    $accessHash = hash('sha256', $token);
-    $fingerprint = hash('sha256', $passwordHash);
-    $stmt = mysqli_prepare($conn, 'INSERT INTO auth_refresh_sessions(refresh_hash,access_hash,account_id,role,password_fingerprint,expires_at)
-        VALUES(?,?,?,?,?,COALESCE(?,DATE_ADD(NOW(),INTERVAL 30 DAY)))');
-    if (!$stmt) throw new RuntimeException('Authentication migration required.');
-    mysqli_stmt_bind_param($stmt, 'ssisss', $hash, $accessHash, $id, $role, $fingerprint, $expiry);
-    if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to establish refresh session.');
-    return ['token'=>$token, 'refresh_token'=>$refresh, 'expires_in'=>1200];
+function api_issue_session($conn, int $id, string $role, string $passwordHash, ?string $expiry = null, ?string $family = null): array {
+    return accounting_atomic($conn, function () use ($conn, $id, $role, $passwordHash, $expiry, $family) {
+        $token = api_issue_token($conn, $id, $role, $passwordHash);
+        $refresh = api_workspace_prefix() . bin2hex(random_bytes(32));
+        $hash = hash('sha256', $refresh);
+        $accessHash = hash('sha256', $token);
+        $fingerprint = hash('sha256', $passwordHash);
+        $family ??= $hash;
+        $stmt = mysqli_prepare($conn, 'INSERT INTO auth_refresh_sessions(refresh_hash,access_hash,account_id,role,password_fingerprint,family_id,expires_at)
+            VALUES(?,?,?,?,?,?,COALESCE(?,DATE_ADD(NOW(),INTERVAL 30 DAY)))');
+        if (!$stmt) throw new RuntimeException('Authentication migration required.');
+        mysqli_stmt_bind_param($stmt, 'ssissss', $hash, $accessHash, $id, $role, $fingerprint, $family, $expiry);
+        if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to establish refresh session.');
+        return ['token'=>$token, 'refresh_token'=>$refresh, 'expires_in'=>1200];
+    });
+}
+
+// Lock the original refresh row first on every rotation/logout for this family.
+function api_lock_refresh($conn, string $hash, bool $byAccess = false): ?array {
+    $field = $byAccess ? 'access_hash' : 'refresh_hash';
+    $row = accounting_query($conn, "SELECT family_id FROM auth_refresh_sessions WHERE $field='$hash'")->fetch_assoc();
+    if (!$row) return null;
+    $family = $row['family_id'];
+    if (!preg_match('/^[0-9a-f]{64}$/D', (string)$family)) throw new RuntimeException('Refresh migration required.');
+    accounting_query($conn, "SELECT refresh_hash FROM auth_refresh_sessions WHERE refresh_hash='$family' FOR UPDATE");
+    return accounting_query($conn, "SELECT * FROM auth_refresh_sessions WHERE $field='$hash' AND expires_at>NOW() FOR UPDATE")->fetch_assoc();
+}
+
+function api_revoke_family($conn, string $family): void {
+    accounting_query($conn, "UPDATE api_sessions a JOIN auth_refresh_sessions r ON r.access_hash=a.token_hash
+        SET a.revoked_at=COALESCE(a.revoked_at,NOW()) WHERE r.family_id='$family'");
+    accounting_query($conn, "UPDATE auth_refresh_sessions SET consumed_at=COALESCE(consumed_at,NOW()) WHERE family_id='$family'");
 }
 
 function api_rotate_session($conn, string $refresh): ?array {
     $hash = hash('sha256', $refresh);
     return accounting_atomic($conn, function () use ($conn, $hash) {
-        $session = mysqli_fetch_assoc(accounting_query($conn, "SELECT * FROM auth_refresh_sessions
-            WHERE refresh_hash='$hash' AND expires_at>NOW() FOR UPDATE"));
+        $session = api_lock_refresh($conn, $hash);
         if (!$session) return null;
+        if ($session['consumed_at'] !== null) {
+            api_revoke_family($conn, $session['family_id']);
+            return null;
+        }
         $table = $session['role'] === 'admin' ? 'admin' : 'users';
         $id = (int)$session['account_id'];
         $account = mysqli_fetch_assoc(accounting_query($conn, "SELECT * FROM $table WHERE id=$id"));
@@ -50,8 +73,8 @@ function api_rotate_session($conn, string $refresh): ?array {
             !hash_equals($session['password_fingerprint'], hash('sha256', $account['password']))) return null;
         $access = $session['access_hash'];
         accounting_query($conn, "UPDATE api_sessions SET revoked_at=NOW() WHERE token_hash='$access'");
-        accounting_query($conn, "DELETE FROM auth_refresh_sessions WHERE refresh_hash='$hash'");
-        return api_issue_session($conn, $id, $session['role'], $account['password'], $session['expires_at']);
+        accounting_query($conn, "UPDATE auth_refresh_sessions SET consumed_at=NOW() WHERE refresh_hash='$hash'");
+        return api_issue_session($conn, $id, $session['role'], $account['password'], $session['expires_at'], $session['family_id']);
     });
 }
 

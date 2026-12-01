@@ -887,6 +887,8 @@ $email = $bill['email'] ?? 'renter@example.com';
             .summary-item-val { max-width: 60%; line-height: 1.4; }
         }
     </style>
+<script src="../assets/js/vendor/toqr/toqr.js"></script>
+<script src="../assets/js/payment-qr.js"></script>
 </head>
 <body>
 
@@ -1054,7 +1056,7 @@ $email = $bill['email'] ?? 'renter@example.com';
                         
                         <div style="background: linear-gradient(135deg, #4F46E5, #9333EA); padding: 2px; border-radius: 14px; box-shadow: 0 8px 20px rgba(79, 70, 229, 0.15);">
                             <div style="background: white; padding: 10px; border-radius: 12px; display: inline-block;">
-                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=<?php echo rawurlencode($paymentUri); ?>" alt="UPI QR Code" style="display: block; border-radius: 6px; max-width: 100%; height: auto;">
+                                <img data-payment-qr="<?= htmlspecialchars($paymentUri, ENT_QUOTES, 'UTF-8') ?>" width="130" height="130" alt="UPI QR Code" style="display: block; border-radius: 6px; max-width: 100%; height: auto;">
                             </div>
                         </div>
 

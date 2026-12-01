@@ -5,106 +5,72 @@ session_start();
 
 header('Content-Type: application/json');
 
-if (!isset($_SESSION['admin'])) {
-    echo json_encode(['error' => 'Unauthorized']);
-    exit;
+require_once __DIR__ . '/../backend/includes/accounting.php';
+if (!isset($_SESSION['admin'])) { http_response_code(403); exit(json_encode(['error'=>'Unauthorized'])); }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); exit; }
+$file = $_FILES['bank_statement'] ?? [];
+if (($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']) || filesize($file['tmp_name']) > 5*1024*1024) {
+    http_response_code(400); exit(json_encode(['error'=>'Upload a CSV of at most 5 MB.']));
 }
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['bank_statement'])) {
-    
-    $fileTmpPath = $_FILES['bank_statement']['tmp_name'];
-    $fileName = $_FILES['bank_statement']['name'];
-    
-    // Check if valid CSV
-    $fileExtension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
-    if ($fileExtension !== 'csv') {
-        echo json_encode(['error' => 'Only .csv files are supported for reconciliation.']);
-        exit;
-    }
-
-    $csvData = [];
-    $isFirstRow = true;
-    
-    if (($handle = fopen($fileTmpPath, "r")) !== FALSE) {
-        while (($data = fgetcsv($handle, 1000, ",")) !== FALSE) {
-            if ($isFirstRow) {
-                // Heuristic mapping could go here
-                $isFirstRow = false;
-                continue;
-            }
-            $csvData[] = $data;
-        }
-        fclose($handle);
-    }
-
-    // A Real engine would try to match amounts on specific columns and dates.
-    // For this implementation, we simply extract any numeric values that might represent "Credit / Deposit" amounts.
-    // We'll scan each row for numbers > 0, and search for exactly those amounts in "payment_notifications" WHERE status='Pending'
-
-    $matches = [];
-    $matched_notification_ids = [];
-
-    // Pre-fetch all pending notifications to do matching in memory (O(N) vs O(N*M))
-    $qPending = mysqli_query($conn, "
-        SELECT p.id, u.name as user_name, u.room_no, p.amount, p.payment_date, p.reference_number 
-        FROM payment_notifications p 
-        JOIN users u ON p.user_id = u.id 
-        WHERE p.status = 'Pending'
-    ");
-    
-    $pending_payments = [];
-    while ($row = mysqli_fetch_assoc($qPending)) {
-        $pending_payments[] = $row;
-    }
-
-    foreach ($csvData as $idx => $row) {
-        // Try to identify a deposit amount. Usually col 3, 4, or 5 in Indian Bank Statements (HDFC, SBI, ICICI)
-        // We will heuristically grab all values, strip commas, check if numeric.
-        $detected_amount = 0;
-        $row_desc = "";
-        
-        foreach ($row as $col_idx => $val) {
-            $clean_val = str_replace(',', '', trim($val));
-            if (is_numeric($clean_val) && $clean_val > 0) {
-                // It might be a balance or an amount. Usually amounts come before balance.
-                // We'll just collect the first reasonable > 0 amount or assume the last is balance.
-                // But let's just use it to see if it perfectly matches a pending rent/elec amount
-                $detected_amount = max($detected_amount, (float)$clean_val);
-            }
-            if (strlen($val) > 4 && strlen($row_desc) < 100 && !is_numeric($clean_val)) {
-                $row_desc .= $val . " ";
-            }
-        }
-        
-        // Match against pending
-        foreach ($pending_payments as $p_idx => $pending) {
-            if (in_array($pending['id'], $matched_notification_ids)) continue;
-            
-            // Allow integer matching or exactly equal
-            if ($detected_amount == (float)$pending['amount']) {
-                $matches[] = [
-                    'csv_row' => $idx + 2, // 1 for 1-index, 1 for header
-                    'csv_desc' => substr(trim($row_desc), 0, 40) . '...',
-                    'bank_amount' => $detected_amount,
-                    'resident' => $pending['user_name'] . ' (Room ' . $pending['room_no'] . ')',
-                    'sys_amount' => (float)$pending['amount'],
-                    'date' => $pending['payment_date'],
-                    'sys_ref' => $pending['reference_number'],
-                    'notification_id' => $pending['id']
-                ];
-                $matched_notification_ids[] = $pending['id'];
-                break; // One bank row matches one pending payment
-            }
+try {
+    $handle = fopen($file['tmp_name'], 'rb');
+    $header = fgetcsv($handle, 0, ',', '"', '');
+    if (!$header) throw new InvalidArgumentException('Missing CSV header.');
+    $columns = [];
+    $aliases = ['credit'=>['credit','credit amount','deposit','deposit amount','deposits','credit inr'],
+        'date'=>['date','transaction date','value date','txn date','posting date'],
+        'reference'=>['utr','utr no','utr number','reference','reference number','transaction id','ref no','reference no','utr reference','utr ref no','transaction reference']];
+    foreach ($header as $i=>$label) {
+        $label = trim(preg_replace('/[^a-z0-9]+/', ' ', strtolower($label)));
+        foreach ($aliases as $field=>$names) if (in_array($label,$names,true)) {
+            if (isset($columns[$field])) throw new InvalidArgumentException("Ambiguous $field column.");
+            $columns[$field]=$i;
         }
     }
-
-    echo json_encode([
-        'success' => true,
-        'rows_scanned' => count($csvData),
-        'matches_found' => count($matches),
-        'matches' => $matches
-    ]);
-    
-} else {
-    echo json_encode(['error' => 'No file uploaded.']);
+    if (count($columns)!==3) throw new InvalidArgumentException('Named credit, date and UTR/reference columns are required.');
+    $rows = $conn->query("SELECT p.id,u.name,u.room_no,p.amount,p.transaction_id,p.created_at FROM payment_notifications p
+        JOIN users u ON u.id=p.user_id WHERE p.status='Pending'");
+    if (!$rows) throw new RuntimeException('Pending claims unavailable.');
+    $claims = [];
+    foreach ($rows as $claim) $claims[strtoupper(trim($claim['transaction_id']))][] = $claim;
+    $bank = $matches = $review = [];
+    $count = 0;
+    while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+        $index = ++$count + 1;
+        $credit = trim($row[$columns['credit']] ?? '');
+        if ($credit === '' || $credit === '-') continue;
+        try {
+            if (str_contains($credit, ',') && !preg_match('/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$|^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?$/D',$credit)) {
+                throw new InvalidArgumentException('Invalid credit grouping.');
+            }
+            $paise = accounting_paise(str_replace(',', '', $credit));
+        }
+        catch (InvalidArgumentException $e) { $review[]=['csv_row'=>$index,'reason'=>'Invalid credit']; continue; }
+        if ($paise <= 0) continue;
+        $ref = strtoupper(trim($row[$columns['reference']] ?? ''));
+        $rawDate = trim($row[$columns['date']] ?? '');
+        $date = '';
+        foreach (['Y-m-d','d/m/Y','d-m-Y','d-M-Y'] as $format) {
+            $parsed = DateTimeImmutable::createFromFormat('!' . $format,$rawDate);
+            if ($parsed && $parsed->format($format) === $rawDate) { $date = $parsed->format('Y-m-d'); break; }
+        }
+        $bank[$ref][] = ['csv_row'=>$index,'bank_amount'=>accounting_decimal($paise),'date'=>$date];
+    }
+    fclose($handle);
+    foreach ($bank as $ref=>$entries) foreach ($entries as $entry) {
+        $candidates = $claims[$ref] ?? [];
+        if ($ref === '' || count($entries)!==1 || count($candidates)!==1 || $entry['date']==='' ||
+            accounting_paise($candidates[0]['amount'])!==accounting_paise($entry['bank_amount'])) {
+            $review[] = $entry + ['reference'=>(string)$ref,'reason'=>'Missing, differing or ambiguous payment evidence'];
+            continue;
+        }
+        $p=$candidates[0];
+        $matches[]=$entry + ['csv_desc'=>(string)$ref,'resident'=>$p['name'].' (Room '.$p['room_no'].')',
+            'sys_amount'=>$p['amount'],'sys_ref'=>$p['transaction_id'],'notification_id'=>(int)$p['id'],'submitted_at'=>$p['created_at']];
+    }
+    echo json_encode(['success'=>true,'rows_scanned'=>$count,'matches_found'=>count($matches),'matches'=>$matches,'manual_review'=>$review]);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400); echo json_encode(['error'=>$e->getMessage()]);
+} catch (Throwable $e) {
+    http_response_code(503); echo json_encode(['error'=>'Reconciliation is temporarily unavailable.']);
 }

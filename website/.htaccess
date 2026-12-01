@@ -4,8 +4,7 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule "(^|/)\.(git|git_backup)(/|$)" - [F,END,NC]
-    RewriteRule "^uploads/(documents|aadhaar|agreements|bills|queries|meter_readings|profiles)/([^/]+)$" "view_document.php?folder=$1&file=$2" [B,END,NC]
-    RewriteRule "^uploads/(documents|aadhaar|agreements|bills|queries|meter_readings|profiles)(?:/|$)" - [F,END,NC]
+    RewriteRule "^uploads/(documents|aadhaar|agreements|bills|queries|meter_readings|profiles)(?:/|$)" "view_document.php" [QSD,END,NC]
 </IfModule>
 
 # Set default index file
@@ -16,6 +15,9 @@ DirectoryIndex index.php
     <FilesMatch "^(db|config|.*credentials)\.php$">
         Require all denied
     </FilesMatch>
+    <Files "schema.json">
+        Require all denied
+    </Files>
     # Prevent access to sensitive files
     <FilesMatch "^\.|\.(txt|sql|log|ini|sqlite|sqlite3|sh|bak|swp|dist|exe|bin|zip)$">
         Require all denied

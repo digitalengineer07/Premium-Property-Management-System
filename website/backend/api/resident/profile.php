@@ -12,40 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-$authHeader = '';
-if (isset($_SERVER['Authorization'])) {
-    $authHeader = trim($_SERVER["Authorization"]);
-} else if (isset($_SERVER['HTTP_AUTHORIZATION'])) {
-    $authHeader = trim($_SERVER["HTTP_AUTHORIZATION"]);
-} elseif (function_exists('apache_request_headers')) {
-    $requestHeaders = apache_request_headers();
-    $requestHeaders = array_combine(array_map('ucwords', array_keys($requestHeaders)), array_values($requestHeaders));
-    if (isset($requestHeaders['Authorization'])) {
-        $authHeader = trim($requestHeaders['Authorization']);
-    }
-}
-
-// Fallback for strict Apache configs that strip headers
-if (!$authHeader && isset($_GET['token'])) {
-    $authHeader = "Bearer " . trim($_GET['token']);
-}
-
-if (!$authHeader || !preg_match('/Bearer\s+(\S+)/i', $authHeader, $matches)) {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized. No token provided."]);
-    exit;
-}
-
-$token = $matches[1];
-$decoded = api_validate_token($conn, $token);
-
-if (!$decoded || !isset($decoded['id']) || $decoded['role'] !== 'resident') {
-    http_response_code(401);
-    echo json_encode(["status" => "error", "message" => "Unauthorized. Invalid token."]);
-    exit;
-}
-
-$user_id = (int)$decoded['id'];
+$user_id = (int)$api_identity['id'];
 if (isset($_GET['user_id']) && (string)$user_id !== $_GET['user_id']) {
     http_response_code(404);
     echo json_encode(['status'=>'error','message'=>'Profile not found.']);
@@ -68,6 +35,10 @@ try {
 
     // Clean up sensitive data before sending
     unset($user['password']);
+
+    foreach (['profile_pic'=>'profiles','aadhaar_file'=>'aadhaar','agreement_document'=>'agreements','electricity_document'=>'documents'] as $field=>$category) {
+        if (array_key_exists($field,$user)) $user[$field] = SecureDocumentAccess::url($conn,(string)$user[$field],$user_id,$category);
+    }
 
     // Construct Response
     echo json_encode([

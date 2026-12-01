@@ -10,6 +10,16 @@ function accounting_validate_bill($conn, int $user, array $input, ?array $invoic
     $storedRentMonth = $invoice['rent_month'] ?? null;
     if (!$storedRentMonth && !in_array($mode, ['advance', 'arrears'], true)) throw new InvalidArgumentException('Set the resident rent billing mode (advance or arrears) before billing.');
     $month = accounting_month($input['bill_month']);
+    $final = $invoice === null && in_array($input['final_bill'] ?? null, [true, 1, '1'], true);
+    $end = $profile['move_out_date'] ?? null;
+    if ($final) {
+        if ($profile['status'] !== 'inactive' || !$end || $month !== substr($end,0,7) || $input['bill_date'] < $end) {
+            throw new InvalidArgumentException('A final bill must settle the recorded move-out month after departure.');
+        }
+    } elseif ($invoice === null && ($profile['status'] !== 'active' || ($end && (date('Y-m-d') > $end || $month > substr($end,0,7) ||
+        $input['bill_date'] > $end)))) {
+        throw new InvalidArgumentException('Regular billing is closed for this tenancy.');
+    }
     if (!empty($profile['joining_date']) && $month < substr($profile['joining_date'], 0, 7)) throw new InvalidArgumentException('Cannot bill a period before the resident joined.');
     $issue = DateTimeImmutable::createFromFormat('!Y-m-d', $input['bill_date']);
     if (!$issue || $issue->format('Y-m-d') !== $input['bill_date']) throw new InvalidArgumentException('Invalid issue date.');
@@ -45,7 +55,7 @@ function accounting_validate_bill($conn, int $user, array $input, ?array $invoic
     }
     if ($excludeId === 0) {
         foreach (['rent_amount'=>'fixed_rent', 'maintenance'=>'fixed_maintenance'] as $charge => $profileField) {
-            $agreed = accounting_paise($profile[$profileField]);
+            $agreed = $final && $mode === 'advance' && $charge === 'rent_amount' ? 0 : accounting_paise($profile[$profileField]);
             if ($values[$charge] !== $agreed) {
                 throw new InvalidArgumentException('Rent or maintenance differs from the resident profile. Reload the billing form.');
             }
@@ -66,7 +76,7 @@ function accounting_validate_bill($conn, int $user, array $input, ?array $invoic
         $rents = accounting_query($conn, "SELECT month FROM rent WHERE user_id=$user");
         while ($r = mysqli_fetch_assoc($rents)) if (accounting_month($r['month']) === $rentMonth) throw new InvalidArgumentException('Rent for this period is already charged on a standalone invoice.');
     }
-    return ['units'=>$units, 'rent_month'=>$rentMonth, 'values'=>array_map('accounting_decimal', $values)];
+    return ['final_bill'=>$final,'units'=>$units, 'rent_month'=>$rentMonth, 'values'=>array_map('accounting_decimal', $values)];
 }
 
 // Called after validation, inside the bill-generation transaction.
@@ -93,6 +103,9 @@ function accounting_post_generated_bill($conn, int $user, string $month, string 
     if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to save invoice.');
     $bill = mysqli_insert_id($conn);
     mysqli_stmt_close($stmt);
+    if ($validated['final_bill'] ?? false) {
+        accounting_event($conn, 'final_invoice', $user, $invoiceReference, ['bill_id'=>$bill,'period'=>$month]);
+    }
     recalculate_bill_status($conn, 'electricity', $bill);
 
     $wallet = mysqli_fetch_assoc(accounting_query($conn, "SELECT advance_payment FROM users WHERE id=$user"))['advance_payment'];

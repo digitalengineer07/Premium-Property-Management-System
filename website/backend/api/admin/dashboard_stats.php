@@ -73,7 +73,7 @@ try {
     $trend_dues = $growth($current['gross_paise'],$previous['gross_paise']);
 
     // Recent Electricity (Last 4)
-    $rec_elec_sql = "SELECT e.id, u.name, u.profile_pic, e.month, (e.current_reading - e.previous_reading) as units, e.status, e.total_amount 
+    $rec_elec_sql = "SELECT e.id,e.user_id,e.meter_screenshot, u.name, u.profile_pic, e.month, (e.current_reading - e.previous_reading) as units, e.status, e.total_amount 
                      FROM electricity e JOIN users u ON e.user_id = u.id 
                      ORDER BY e.created_at DESC LIMIT 4";
     $rec_elec_res = mysqli_query($conn, $rec_elec_sql);
@@ -83,7 +83,8 @@ try {
             $recent_electricity[] = [
                 'id' => $r['id'],
                 'name' => $r['name'],
-                'profile_pic' => $r['profile_pic'] ? $r['profile_pic'] : null,
+                'profile_pic' => SecureDocumentAccess::url($conn,(string)$r['profile_pic'],(int)$r['user_id'],'profiles'),
+                'meter_screenshot'=>SecureDocumentAccess::url($conn,(string)$r['meter_screenshot'],(int)$r['user_id'],'meter_readings'),
                 'month' => $r['month'],
                 'units' => (int)$r['units'],
                 'status' => $r['status'],

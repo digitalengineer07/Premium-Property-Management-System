@@ -38,11 +38,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = trim($_POST['email'] ?? '');
         $about = trim($_POST['about'] ?? '');
         $joining_date = $_POST['joining_date'] ?? null;
-        $advance_payment = (float)($_POST['advance_payment'] ?? 0);
-        $security_deposit = (float)($_POST['security_deposit'] ?? 0);
-        $fixed_rent = (float)($_POST['fixed_rent'] ?? 0);
-        $fixed_maintenance = (float)($_POST['fixed_maintenance'] ?? 0);
-        
+        try {
+            $rentPaise = accounting_paise($_POST['fixed_rent'] ?? '');
+            $maintenancePaise = accounting_paise($_POST['fixed_maintenance'] ?? '');
+            $depositPaise = accounting_paise($_POST['security_deposit'] ?? '');
+            if ($rentPaise <= 0 || min($maintenancePaise, $depositPaise) < 0 ||
+                max($rentPaise, $maintenancePaise, $depositPaise) > 9999999999) {
+                throw new InvalidArgumentException('Enter valid nonnegative charges and a positive rent.');
+            }
+            $fixed_rent = accounting_decimal($rentPaise);
+            $fixed_maintenance = accounting_decimal($maintenancePaise);
+            $security_deposit = accounting_decimal($depositPaise);
+        } catch (InvalidArgumentException $e) {
+            $error = $e->getMessage();
+        }
+
         $emg_name = empty($_POST['emergency_contact_name']) ? null : $_POST['emergency_contact_name'];
         $emg_rel = empty($_POST['emergency_contact_relation']) ? null : $_POST['emergency_contact_relation'];
         $emg_phone = empty($_POST['emergency_contact_phone']) ? null : $_POST['emergency_contact_phone'];
@@ -53,57 +63,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Choose the rent billing mode.';
         } elseif ($has_bills && !empty($user['rent_billing_mode']) && $billing_mode !== $user['rent_billing_mode']) {
             $error = 'Billing mode cannot change after invoices exist; a documented rent adjustment is required.';
-        } elseif ($fixed_rent <= 0 || $fixed_maintenance < 0 || $security_deposit < 0) {
-            $error = 'Rent must be positive and charges cannot be negative.';
         } elseif (empty($name)) {
             $error = "Name is required.";
-        } else {
+        } elseif ($error === '') {
             $admin_id = $_SESSION['admin_id'] ?? 1; // Fallback
-            $old_rent = (float)$user['fixed_rent'];
-            $old_maint = (float)$user['fixed_maintenance'];
-            $rent_maint_changed = ($old_rent != $fixed_rent || $old_maint != $fixed_maintenance);
+            $old_rent = accounting_decimal(accounting_paise($user['fixed_rent']));
+            $old_maint = accounting_decimal(accounting_paise($user['fixed_maintenance']));
+            $rent_maint_changed = ($old_rent !== $fixed_rent || $old_maint !== $fixed_maintenance);
 
             $aadhaar_update = "";
             $agreement_update = "";
-            $types = "sssssssdddssss";
+            $types = "ssssssssssssss";
             $params = [$name, $room_no, $phone, $email, $whatsapp, $about, $joining_date, $security_deposit, $fixed_rent, $fixed_maintenance, $emg_name, $emg_rel, $emg_phone, $emg_addr];
 
-            // Handle Aadhaar Upload
-            if (isset($_FILES['aadhaar_file']) && $_FILES['aadhaar_file']['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES['aadhaar_file']['name'], PATHINFO_EXTENSION));
-                $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                $mime = finfo_file($finfo, $_FILES['aadhaar_file']['tmp_name']);
-                finfo_close($finfo);
-                $allowed_mimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/pjpeg', 'image/webp'];
-                
-                if (in_array($ext, ['pdf','png','jpg','jpeg','webp']) && in_array($mime, $allowed_mimes)) {
-                    $new_name = "uploads/aadhaar/{$id}_aadhaar_" . time() . ".{$ext}";
-                    if(!is_dir("../uploads/aadhaar/")) mkdir("../uploads/aadhaar/", 0777, true);
-                    if(move_uploaded_file($_FILES['aadhaar_file']['tmp_name'], "../".$new_name)) {
-                        $aadhaar_update = ", aadhaar_file=?";
-                        $types .= "s";
-                        $params[] = $new_name;
-                    }
-                }
-            }
-            
-            // Handle Agreement Upload
-            if (isset($_FILES['agreement_document']) && $_FILES['agreement_document']['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES['agreement_document']['name'], PATHINFO_EXTENSION));
-                $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                $mime = finfo_file($finfo, $_FILES['agreement_document']['tmp_name']);
-                finfo_close($finfo);
-                $allowed_mimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/pjpeg', 'image/webp'];
-                
-                if (in_array($ext, ['pdf','png','jpg','jpeg','webp']) && in_array($mime, $allowed_mimes)) {
-                    $new_name = $id . "_agreement_" . time() . "." . $ext;
-                    if(!is_dir("../uploads/agreements/")) mkdir("../uploads/agreements/", 0777, true);
-                    if(move_uploaded_file($_FILES['agreement_document']['tmp_name'], "../uploads/agreements/".$new_name)) {
-                        $agreement_update = ", agreement_document=?, agreement_upload_date=NOW()";
-                        $types .= "s";
-                        $params[] = "uploads/agreements/" . $new_name;
-                    }
-                }
+            foreach (['aadhaar_file'=>'aadhaar','agreement_document'=>'agreements'] as $field=>$category) {
+                if (($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) continue;
+                try { $params[] = SecureDocumentAccess::upload($conn,$id,$category,$_FILES[$field]); }
+                catch (Throwable $e) { http_response_code(400); exit('Unable to store resident document.'); }
+                $types .= 's';
+                if ($category==='aadhaar') $aadhaar_update=', aadhaar_file=?';
+                else $agreement_update=', agreement_document=?, agreement_upload_date=NOW()';
             }
 
             // If advance_payment is changed, update advance_updated_at
@@ -137,11 +116,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Log changes if rent/maintenance changed
                 if (file_exists('../audit.php')) {
                     require_once '../audit.php';
-                    if ($old_rent != $fixed_rent) {
+                    if ($old_rent !== $fixed_rent) {
                         $action = "Rent Amount updated from ₹" . format_inr($old_rent, 2) . " to ₹" . format_inr($fixed_rent, 2);
                         logAction($conn, 'admin', $id, $action);
                     }
-                    if ($old_maint != $fixed_maintenance) {
+                    if ($old_maint !== $fixed_maintenance) {
                         $action = "Maintenance Amount updated from ₹" . format_inr($old_maint, 2) . " to ₹" . format_inr($fixed_maintenance, 2);
                         logAction($conn, 'admin', $id, $action);
                     }

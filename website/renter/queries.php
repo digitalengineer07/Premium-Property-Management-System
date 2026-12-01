@@ -29,19 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_query'])) {
 
     $attachment = null;
     if (isset($_FILES['attachment']) && $_FILES['attachment']['error'] === UPLOAD_ERR_OK) {
-        $uploadDir = '../uploads/queries/';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0777, true);
-        }
-        require_once __DIR__ . '/../backend/includes/upload_validation.php';
-        $extension = validated_upload_extension($_FILES['attachment']);
-        if ($extension !== null) {
-            $fileName = bin2hex(random_bytes(16)) . '.' . $extension;
-            $targetFile = $uploadDir . $fileName;
-            if (move_uploaded_file($_FILES['attachment']['tmp_name'], $targetFile)) {
-                $attachment = 'uploads/queries/' . $fileName;
-            }
-        }
+        try { $attachment=SecureDocumentAccess::upload($conn,$user_id,'queries',$_FILES['attachment'],false); }
+        catch (Throwable $e) { http_response_code(400); exit('Unable to store attachment.'); }
+
     }
 
     if (empty($subject) || empty($message)) {

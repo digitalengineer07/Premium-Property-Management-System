@@ -1,3 +1,4 @@
+import { openPrivateDocument } from '../openPrivateDocument';
 import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, SafeAreaView, Dimensions, Image, ActivityIndicator, Alert, StatusBar, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -308,10 +309,16 @@ export default function ResidentProfileScreen({ route, navigation }) {
                 <Ionicons name="card-outline" size={20} color="#94A3B8" />
                 <Text style={styles.profileRowLabel}>Aadhar / ID Proof</Text>
               </View>
-              {isUploadingAadhar ? <ActivityIndicator size="small" color="#5E4BF5" /> : <TouchableOpacity onPress={handleUploadAadhar} style={{flexDirection: 'row', alignItems: 'center'}}><Text style={[styles.profileRowValue, { color: profile.aadhaar_file ? '#10B981' : '#5E4BF5' }]}>{profile.aadhaar_file ? 'Uploaded' : 'Upload'}</Text>{profile.aadhaar_file ? null : <Ionicons name="cloud-upload-outline" size={16} color="#5E4BF5" style={{marginLeft: 4}} />}</TouchableOpacity>}
+              {isUploadingAadhar ? <ActivityIndicator size="small" color="#5E4BF5" /> : <TouchableOpacity onPress={() => profile.aadhaar_file ? Alert.alert('Identity document', undefined, [
+                { text: 'Open', onPress: () => openPrivateDocument('/api/resident/profile.php', 'aadhaar_file') },
+                { text: 'Replace', onPress: handleUploadAadhar }, { text: 'Cancel', style: 'cancel' },
+              ]) : handleUploadAadhar()} style={{flexDirection: 'row', alignItems: 'center'}}><Text style={[styles.profileRowValue, { color: profile.aadhaar_file ? '#10B981' : '#5E4BF5' }]}>{profile.aadhaar_file ? 'Uploaded' : 'Upload'}</Text>{profile.aadhaar_file ? null : <Ionicons name="cloud-upload-outline" size={16} color="#5E4BF5" style={{marginLeft: 4}} />}</TouchableOpacity>}
             </View>
             <View style={styles.profileRowBorder} />
-            <ProfileRow icon="document-text-outline" label="Rental Agreement" value="View Document" valueColor="#5E4BF5" noBorder />
+            <TouchableOpacity disabled={!profile.agreement_document}
+              onPress={() => openPrivateDocument('/api/resident/profile.php', 'agreement_document')}>
+              <ProfileRow icon="document-text-outline" label="Rental Agreement" value={profile.agreement_document ? 'View Document' : 'Unavailable'} valueColor="#5E4BF5" noBorder />
+            </TouchableOpacity>
           </View>
 
           {/* ACTIONS */}

@@ -234,7 +234,7 @@ $admin_user = s($_SESSION['admin'] ?? '');
             <div style="display: flex; gap: 16px; align-items: center;">
                 <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
                     <?php if ($user['profile_pic']): ?>
-                        <div style="width: 80px; height: 80px; border-radius: 50%; background-image: url('../<?php echo htmlspecialchars($user['profile_pic']); ?>'); background-size: cover; background-position: center; border: 2px solid #F8FAFC;"></div>
+                        <div style="width: 80px; height: 80px; border-radius: 50%; background-image: url('<?= s(document_link($user['profile_pic'],(int)$user['id'],'profiles')) ?>'); background-size: cover; background-position: center; border: 2px solid #F8FAFC;"></div>
                     <?php else: ?>
                         <div style="width: 80px; height: 80px; border-radius: 50%; background: var(--bg-main); color: #624BFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 28px; border: 2px solid #FFFFFF; box-shadow: 0 4px 10px rgba(98, 75, 255, 0.1);"><?php echo $initials ?: '?'; ?></div>
                     <?php endif; ?>
@@ -605,7 +605,7 @@ $admin_user = s($_SESSION['admin'] ?? '');
                     </div>
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <a href="download.php?type=aadhaar&user_id=<?php echo (int)$user['id']; ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
+                    <a href="<?= s(document_link($user['aadhaar_file'],(int)$user['id'],'aadhaar','admin/download.php')) ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
                     <form method="post" action="delete-doc.php" style="margin:0"><input type="hidden" name="type" value="aadhaar"><input type="hidden" name="user_id" value="<?php echo (int)$user['id']; ?>"><input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>"><button type="submit" aria-label="Delete document" onclick="return confirm('Delete this Aadhaar document?');" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: #EF4444; display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class="bx bx-trash"></i></button></form>
                 </div>
             </div>
@@ -623,7 +623,7 @@ $admin_user = s($_SESSION['admin'] ?? '');
                     </div>
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <a href="download-agreement.php?id=<?php echo (int)$user['id']; ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
+                    <a href="<?= s(document_link($user['agreement_document'],(int)$user['id'],'agreements','admin/download-agreement.php')) ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
                     <form method="post" action="delete-doc.php" style="margin:0"><input type="hidden" name="type" value="agreement"><input type="hidden" name="user_id" value="<?php echo (int)$user['id']; ?>"><input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>"><button type="submit" aria-label="Delete document" onclick="return confirm('Delete this Agreement?');" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: #EF4444; display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class="bx bx-trash"></i></button></form>
                 </div>
             </div>
@@ -641,7 +641,7 @@ $admin_user = s($_SESSION['admin'] ?? '');
                     </div>
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <a href="download.php?type=electricity&user_id=<?php echo (int)$user['id']; ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
+                    <a href="<?= s(document_link($user['electricity_document'],(int)$user['id'],'documents','admin/download.php')) ?>" target="_blank" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: var(--text-dark); display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class='bx bx-show'></i></a>
                     <form method="post" action="delete-doc.php" style="margin:0"><input type="hidden" name="type" value="electricity"><input type="hidden" name="user_id" value="<?php echo (int)$user['id']; ?>"><input type="hidden" name="csrf" value="<?php echo getCsrfToken(); ?>"><button type="submit" aria-label="Delete document" onclick="return confirm('Delete this Electricity document?');" style="width: 36px; height: 36px; border-radius: 8px; background: var(--white); border: 1px solid var(--border); color: #EF4444; display: flex; align-items: center; justify-content: center; text-decoration: none; transition: all 0.2s ease;"><i class="bx bx-trash"></i></button></form>
                 </div>
             </div>

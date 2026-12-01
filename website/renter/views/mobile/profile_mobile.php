@@ -358,8 +358,8 @@ $linked_docs_count = (!empty($user['aadhaar_file']) ? 1 : 0) + (!empty($user['ag
             <a href="#" class="header-profile-btn"
                 onclick="openMobileProfile(); return false;"
                 style="width: 38px; height: 38px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255,255,255,0.2); display: block; text-decoration: none;">
-                <?php if (!empty($user['profile_pic']) && file_exists("../" . $user['profile_pic'])): ?>
-                    <img src="../<?php echo htmlspecialchars($user['profile_pic']); ?>" alt="Profile"
+                <?php if (!empty($user['profile_pic'])): ?>
+                    <img src="<?= s(document_link($user['profile_pic'],0,'profiles')) ?>" alt="Profile"
                         id="headerProfileImgMobile" style="width: 100%; height: 100%; object-fit: cover;">
                 <?php else: ?>
                     <div id="headerProfileFallbackMobile"
@@ -377,8 +377,8 @@ $linked_docs_count = (!empty($user['aadhaar_file']) ? 1 : 0) + (!empty($user['ag
         <div class="mp-user-card">
             <div class="mp-avatar-container" onclick="document.getElementById('profilePicInputMobile').click()"
                 style="cursor: pointer; width: 80px; height: 80px; min-width: 80px; min-height: 80px; max-width: 80px; max-height: 80px; flex-shrink: 0; flex-basis: 80px; position: relative;">
-                <?php if (!empty($user['profile_pic']) && file_exists("../" . $user['profile_pic'])): ?>
-                    <img src="../<?php echo htmlspecialchars($user['profile_pic']); ?>" alt="Profile" class="mp-avatar-main"
+                <?php if (!empty($user['profile_pic'])): ?>
+                    <img src="<?= s(document_link($user['profile_pic'],0,'profiles')) ?>" alt="Profile" class="mp-avatar-main"
                         id="profileAvatarImgMobile"
                         style="width: 100%; height: 100%; min-width: 100%; min-height: 100%; aspect-ratio: 1/1; border-radius: 50%; object-fit: cover; background: #F1F5F9; display: block;">
                 <?php else: ?>

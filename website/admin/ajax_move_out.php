@@ -18,9 +18,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
     $user_id = isset($_POST['user_id']) ? (int)$_POST['user_id'] : 0;
-    $move_out_date = isset($_POST['move_out_date']) ? mysqli_real_escape_string($conn, $_POST['move_out_date']) : '';
+    $move_out_date = (string)($_POST['move_out_date'] ?? '');
 
-    if ($user_id <= 0 || empty($move_out_date)) {
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $move_out_date);
+    if ($user_id <= 0 || !$date || $date->format('Y-m-d') !== $move_out_date || $move_out_date > date('Y-m-d')) {
         echo json_encode(['success' => false, 'error' => 'Invalid data provided']);
         exit;
     }
@@ -40,6 +41,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Update the user to moved_out status
     try {
         accounting_atomic($conn, function () use ($conn, $move_out_date, $user_id) {
+            $resident = accounting_query($conn, "SELECT status,joining_date FROM users WHERE id=$user_id FOR UPDATE")->fetch_assoc();
+            if (!$resident || $resident['status'] !== 'active' || $move_out_date < $resident['joining_date']) {
+                throw new InvalidArgumentException('Invalid move-out date or tenancy.');
+            }
             $stmt = mysqli_prepare($conn, "UPDATE users SET status='inactive', move_out_date=? WHERE id=? AND status='active'");
             if (!$stmt) throw new RuntimeException('Unable to prepare move-out.');
             mysqli_stmt_bind_param($stmt, 'si', $move_out_date, $user_id);

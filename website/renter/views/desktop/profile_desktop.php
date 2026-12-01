@@ -83,7 +83,7 @@
     $d_name = $display_name ?? $user['name'] ?? 'User';
 ?>
 <?php if (!empty($real_pic)): ?>
-    <img src="../<?php echo htmlspecialchars($real_pic); ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
+    <img src="<?= s(document_link($real_pic,0,'profiles')) ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
 <?php else: ?>
     <span style="color: var(--primary-purple); font-weight: 700;"><?php echo strtoupper(substr(trim($d_name), 0, 2)); ?></span>
 <?php endif; ?>
@@ -123,8 +123,8 @@
             <!-- Avatar Card -->
             <div class="panel avatar-card">
                 <div class="avatar-wrapper" onclick="document.getElementById('profilePicInput').click()" style="cursor: pointer;">
-                    <?php if (!empty($profile_pic) && file_exists("../" . $profile_pic)): ?>
-                        <img src="../<?php echo htmlspecialchars($profile_pic); ?>" alt="profile" class="avatar-huge" id="profileAvatarImg">
+                    <?php if (!empty($profile_pic)): ?>
+                        <img src="<?= s(document_link($profile_pic,0,'profiles')) ?>" alt="profile" class="avatar-huge" id="profileAvatarImg">
                     <?php else: ?>
                         <div class="avatar-huge" id="profileAvatarFallback" style="display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--primary-purple), #8B5CF6); box-shadow: 0 10px 25px rgba(98, 75, 255, 0.25); color: white; font-size: 48px; font-weight: 700; letter-spacing: 2px; text-shadow: 0 2px 4px rgba(0,0,0,0.1);">
                             <?php echo strtoupper(substr($display_name, 0, 2)); ?>
@@ -337,9 +337,7 @@
                                 <?php 
                                 $aadhaar_url = '';
                                 if (!empty($user['aadhaar_file'])) {
-                                    $doc_name = basename($user['aadhaar_file']);
-                                    $folder = (strpos($user['aadhaar_file'], 'aadhaar/') !== false) ? 'aadhaar' : 'documents';
-                                    $aadhaar_url = '../view_document.php?folder=' . $folder . '&file=' . urlencode($doc_name);
+                                    $aadhaar_url = document_link($user['aadhaar_file'],0,'aadhaar');
                                 }
                                 ?>
                                 <a href="<?php echo htmlspecialchars($aadhaar_url); ?>" target="_blank"><i class='bx bx-show'></i></a>
@@ -358,9 +356,7 @@
                                 <?php 
                                 $agree_url = '';
                                 if (!empty($user['agreement_document'])) {
-                                    $doc_name = basename($user['agreement_document']);
-                                    $folder = (strpos($user['agreement_document'], 'agreements/') !== false) ? 'agreements' : 'documents';
-                                    $agree_url = '../view_document.php?folder=' . $folder . '&file=' . urlencode($doc_name);
+                                    $agree_url = document_link($user['agreement_document'],0,'agreements');
                                 }
                                 ?>
                                 <a href="<?php echo htmlspecialchars($agree_url); ?>" target="_blank"><i class='bx bx-show'></i></a>
@@ -379,8 +375,7 @@
                                 <?php 
                                 $elec_url = '';
                                 if (!empty($user['electricity_document'])) {
-                                    $doc_name = basename($user['electricity_document']);
-                                    $elec_url = '../view_document.php?file=' . urlencode($doc_name);
+                                    $elec_url = document_link($user['electricity_document'],0,'documents');
                                 }
                                 ?>
                                 <a href="<?php echo htmlspecialchars($elec_url); ?>" target="_blank"><i class='bx bx-show'></i></a>

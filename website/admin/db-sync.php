@@ -377,7 +377,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
             <div class="alert" style="border-left-color: #EF4444; background: #FEF2F2;">
                 <strong>Error:</strong> <code>schema.json</code> not found. You must run the schema generator on your local machine first and upload it.
                 <br><br>
-                <a href="generate-schema.php" class="btn">Generate Local Schema Now</a>
+                <code>php tools/generate-schema.php</code>
             </div>
         <?php else: ?>
             <div class="alert">

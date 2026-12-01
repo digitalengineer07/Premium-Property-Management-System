@@ -14,112 +14,47 @@ $error_msg = "";
 
 $csrf_token = getCsrfToken();
 
-// Handle Manual Reminder
-if (isset($_GET['action']) && $_GET['action'] == 'remind') {
-    if (!verifyCsrfToken($_GET['csrf'] ?? '')) {
-        $error_msg = "Security validation failed. Please try again.";
-    } else {
-        $bill_id = (int)$_GET['id'];
-        $bill_type = $_GET['type'];
-    
-    if ($bill_type == 'Rent') {
-        $q = mysqli_query($conn, "SELECT r.*, u.name, u.email FROM rent r JOIN users u ON r.user_id = u.id WHERE r.id = $bill_id");
-        $bill = mysqli_fetch_assoc($q);
-        $amount = $bill['rent_amount'];
-        $details = ["Rent for " . $bill['month']];
-    } else {
-        $q = mysqli_query($conn, "SELECT e.*, u.name, u.email FROM electricity e JOIN users u ON e.user_id = u.id WHERE e.id = $bill_id");
-        $bill = mysqli_fetch_assoc($q);
-        $amount = $bill['total_amount'];
-        $details = ["Rent & Electricity for " . $bill['month']];
-    }
-
-    if ($bill && !empty($bill['email'])) {
-        $pdf_path = ($bill_type == 'Electricity' && !empty($bill['bill_file'])) ? $bill['bill_file'] : null;
-        if (send_payment_reminder_email($bill['email'], $bill['name'], $details, $amount, $pdf_path)) {
-            log_reminder($conn, $bill['user_id'], $bill_id, $bill_type, $bill['month'], 'Manual', 'Sent');
-            $success_msg = "Manual reminder sent to " . $bill['name'];
-        } else {
-            $error_msg = "Failed to send email. Check mail server configuration.";
-        }
-    } else {
-        $error_msg = "Resident does not have a valid email address.";
-    }
-    }
+require_once __DIR__ . '/../backend/includes/accounting_store.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verifyCsrfToken($_POST['csrf'] ?? null)) {
+    http_response_code(403);
+    exit('Invalid reminder request.');
 }
-
-// Handle Status Toggle (Stop/Enable)
-if (isset($_GET['action']) && $_GET['action'] == 'toggle') {
-    if (!verifyCsrfToken($_GET['csrf'] ?? '')) {
-        $error_msg = "Security validation failed. Please try again.";
-    } else {
-        $bill_id = (int)$_GET['id'];
-        $bill_type = $_GET['type'];
-        $new_status = $_GET['status']; // Enabled or Disabled
-
-        $table = ($bill_type == 'Rent') ? 'rent' : 'electricity';
-        $stmt = mysqli_prepare($conn, "UPDATE $table SET reminder_status = ? WHERE id = ?");
-        mysqli_stmt_bind_param($stmt, "si", $new_status, $bill_id);
-        if (mysqli_stmt_execute($stmt)) {
-            $success_msg = "Reminders " . ($new_status == 'Enabled' ? 'ENABLED' : 'STOPPED') . " for this bill.";
-        }
-        mysqli_stmt_close($stmt);
-    }
-}
-
-// Handle Custom Reminder Form Submission
-if (isset($_POST['send_custom_reminder'])) {
-    if (!verifyCsrfToken($_POST['csrf'] ?? '')) {
-        $error_msg = "Security validation failed. Please try again.";
-    } else {
-        $bill_info = explode('_', $_POST['bill_selection']); // e.g. "Rent_45"
-        if(count($bill_info) == 2) {
-            $b_type = mysqli_real_escape_string($conn, $bill_info[0]);
-            $b_id = (int)$bill_info[1]; // Explicit cast to int for security
-            
-            $table = ($b_type == 'Rent') ? 'rent' : 'electricity';
-        $b_q = mysqli_query($conn, "SELECT user_id, month FROM $table WHERE id='$b_id'");
-        
-            if ($b_row = mysqli_fetch_assoc($b_q)) {
-                $u_id = (int)$b_row['user_id'];
-                $b_month = mysqli_real_escape_string($conn, $b_row['month']);
-                $remark = mysqli_real_escape_string($conn, $_POST['remark']);
-                
-                mysqli_query($conn, "INSERT INTO payment_reminders (user_id, bill_id, bill_type, month, remind_type, status, admin_remark) VALUES ($u_id, $b_id, '$b_type', '$b_month', 'Manual', 'Sent', '$remark')");
-                
-                $_SESSION['msg'] = "Custom manual reminder dispatched successfully!";
-                header("Location: manage-reminders.php");
-                exit;
-            }
-        }
-    }
-}
-
-// Fetch all Due and Partial Bills
+$action = $_POST['action'] ?? '';
 $dues = [];
-$res1 = mysqli_query($conn, "SELECT r.*, u.name, u.room_no, 'Rent' as type FROM rent r JOIN users u ON r.user_id = u.id WHERE r.status IN ('Due', 'Partial') AND u.status = 'active'");
-while($row = mysqli_fetch_assoc($res1)) {
-    $qPaid = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as tp FROM payments WHERE bill_type='rent' AND bill_id={$row['id']}");
-    $paid = (float)(mysqli_fetch_assoc($qPaid)['tp'] ?? 0);
-    $row['remaining_due'] = max(0, (float)$row['rent_amount'] - $paid);
-    if ($row['remaining_due'] <= 0.01) continue;
-
-    // Get last reminder date
-    $rem = mysqli_query($conn, "SELECT sent_at FROM payment_reminders WHERE bill_id = {$row['id']} AND bill_type='Rent' ORDER BY sent_at DESC LIMIT 1");
-    $row['last_reminder'] = mysqli_fetch_assoc($rem)['sent_at'] ?? 'Never';
-    $dues[] = $row;
-}
-
-$res2 = mysqli_query($conn, "SELECT e.*, u.name, u.room_no, 'Electricity' as type FROM electricity e JOIN users u ON e.user_id = u.id WHERE e.status IN ('Due', 'Partial') AND u.status = 'active'");
-while($row = mysqli_fetch_assoc($res2)) {
-    $qPaid = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as tp FROM payments WHERE bill_type IN ('electricity', 'elec_rent') AND bill_id={$row['id']}");
-    $paid = (float)(mysqli_fetch_assoc($qPaid)['tp'] ?? 0);
-    $row['remaining_due'] = max(0, (float)$row['total_amount'] - $paid);
-    if ($row['remaining_due'] <= 0.01) continue;
-
-    $rem = mysqli_query($conn, "SELECT sent_at FROM payment_reminders WHERE bill_id = {$row['id']} AND bill_type='Electricity' ORDER BY sent_at DESC LIMIT 1");
-    $row['last_reminder'] = mysqli_fetch_assoc($rem)['sent_at'] ?? 'Never';
-    $dues[] = $row;
+foreach (['Rent'=>['rent','rent_amount'], 'Electricity'=>['electricity','total_amount']] as $type=>[$table,$gross]) {
+    $rows = accounting_query($conn, "SELECT b.*, u.name,u.room_no,u.email FROM $table b JOIN users u ON u.id=b.user_id
+        WHERE u.status='active' AND b.status IN ('Due','Partial')");
+    foreach ($rows as $bill) {
+        $id = (int)$bill['id'];
+        $balance = accounting_invoice_due($conn, (int)$bill['user_id'], $table, $id, $bill[$gross]);
+        if ($balance === 0) continue;
+        $bill['remaining_due'] = accounting_decimal($balance);
+        $bill['type'] = $type;
+        $selected = (int)($_POST['id'] ?? 0) === $id && ($_POST['type'] ?? '') === $type;
+        $custom = isset($_POST['send_custom_reminder']) && ($_POST['bill_selection'] ?? '') === $type . '_' . $id;
+        if (($selected && $action === 'toggle') || in_array($action, ['enable_all','disable_all'], true)) {
+            $status = $action === 'toggle' ? ($_POST['status'] ?? '') : ($action === 'enable_all' ? 'Enabled' : 'Disabled');
+            if (!in_array($status, ['Enabled','Disabled'], true)) { http_response_code(400); exit('Invalid reminder status.'); }
+            accounting_query($conn, "UPDATE $table SET reminder_status='$status' WHERE id=$id");
+            $bill['reminder_status'] = $status;
+            $success_msg = 'Reminder settings updated.';
+        }
+        if (($custom || ($action === 'remind' && $selected) || $action === 'remind_all') && $bill['reminder_status'] !== 'Disabled') {
+            $details = [$type . ' for ' . $bill['month']];
+            $remark = $custom ? trim($_POST['remark'] ?? '') : '';
+            if ($remark !== '') $details[] = htmlspecialchars($remark, ENT_QUOTES, 'UTF-8');
+            if (send_payment_reminder_email($bill['email'], $bill['name'], $details, $bill['remaining_due'], $bill['bill_file'] ?? null)) {
+                $stmt = $conn->prepare("INSERT INTO payment_reminders(user_id,bill_id,bill_type,month,remind_type,status,admin_remark)
+                    VALUES(?,?,?,?,'Manual','Sent',?)");
+                $stmt->bind_param('iisss', $bill['user_id'], $id, $type, $bill['month'], $remark);
+                $stmt->execute();
+                $success_msg = 'Reminder sent.';
+            } else $error_msg = 'A reminder could not be delivered. Check the email address and mail configuration.';
+        }
+        $last = accounting_query($conn, "SELECT sent_at FROM payment_reminders WHERE bill_id=$id AND bill_type='$type' ORDER BY sent_at DESC LIMIT 1");
+        $bill['last_reminder'] = $last->fetch_assoc()['sent_at'] ?? 'Never';
+        $dues[] = $bill;
+    }
 }
 
 // Fetch recently sent reminders
@@ -336,9 +271,9 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                         <div style="position: relative;">
                             <button onclick="document.getElementById('remindersMenu').style.display = document.getElementById('remindersMenu').style.display === 'block' ? 'none' : 'block'; event.stopPropagation();" style="background: none; border: none; color: var(--text-dark); font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;"><i class='bx bx-dots-vertical-rounded'></i></button>
                             <div id="remindersMenu" style="display: none; position: absolute; right: 0; top: 24px; background: var(--white); border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); border: 1px solid var(--border); width: 160px; z-index: 100; overflow: hidden;">
-                                <a href="manage-reminders.php?action=remind_all&csrf=<?php echo $csrf_token; ?>" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-send' style="font-size: 14px; color: var(--primary-purple);"></i> Send All</a>
-                                <a href="manage-reminders.php?action=enable_all&csrf=<?php echo $csrf_token; ?>" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-play-circle' style="font-size: 14px; color: #10B981;"></i> Resume All</a>
-                                <a href="manage-reminders.php?action=disable_all&csrf=<?php echo $csrf_token; ?>" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-pause-circle' style="font-size: 14px; color: #EF4444;"></i> Pause All</a>
+                                <form method="post" style="margin:0"><input type="hidden" name="action" value="remind_all"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-send' style="font-size: 14px; color: var(--primary-purple);"></i> Send All</button></form>
+                                <form method="post" style="margin:0"><input type="hidden" name="action" value="enable_all"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-play-circle' style="font-size: 14px; color: #10B981;"></i> Resume All</button></form>
+                                <form method="post" style="margin:0"><input type="hidden" name="action" value="disable_all"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--text-dark); text-decoration: none; font-size: 12px; font-weight: 600; transition: background 0.2s;"><i class='bx bx-pause-circle' style="font-size: 14px; color: #EF4444;"></i> Pause All</button></form>
                             </div>
                         </div>
                     </div>
@@ -402,18 +337,18 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                             
                             <div style="display: flex; gap: 8px;">
                                 <?php if ($isDisabled): ?>
-                                    <a href="manage-reminders.php?action=toggle&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>&status=Enabled&csrf=<?php echo $csrf_token; ?>" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
+                                    <form method="post" style="margin:0"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?php echo $d['id']; ?>"><input type="hidden" name="type" value="<?php echo $d['type']; ?>"><input type="hidden" name="status" value="Enabled"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
                                         <i class='bx bx-play-circle' style="font-size: 16px;"></i> Resume
-                                    </a>
+                                    </button></form>
                                 <?php else: ?>
-                                    <a href="manage-reminders.php?action=toggle&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>&status=Disabled&csrf=<?php echo $csrf_token; ?>" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
+                                    <form method="post" style="margin:0"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?php echo $d['id']; ?>"><input type="hidden" name="type" value="<?php echo $d['type']; ?>"><input type="hidden" name="status" value="Disabled"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
                                         <i class='bx bx-pause-circle' style="font-size: 16px;"></i> Pause
-                                    </a>
+                                    </button></form>
                                 <?php endif; ?>
                                 
-                                <a href="manage-reminders.php?action=remind&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>&csrf=<?php echo $csrf_token; ?>" class="btn-primary" style="padding: 6px 16px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600; <?php echo $isDisabled ? 'opacity: 0.5; pointer-events: none;' : ''; ?>">
+                                <form method="post" style="margin:0"><input type="hidden" name="action" value="remind"><input type="hidden" name="id" value="<?php echo $d['id']; ?>"><input type="hidden" name="type" value="<?php echo $d['type']; ?>"><input type="hidden" name="csrf" value="<?php echo $csrf_token; ?>"><button type="submit" class="btn-primary" style="padding: 6px 16px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600; <?php echo $isDisabled ? 'opacity: 0.5; pointer-events: none;' : ''; ?>">
                                     <i class='bx bx-send' style="font-size: 14px;"></i> Send Now
-                                </a>
+                                </button></form>
                             </div>
                         </div>
                     </div>
@@ -536,7 +471,7 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                     <option value="">-- Choose an unpaid bill --</option>
                     <?php foreach($dues as $d): ?>
                         <option value="<?php echo $d['type'].'_'.$d['id']; ?>">
-                            <?php echo $d['name'] . ' - ' . $d['type'] . ' (' . $d['month'] . ')'; ?>
+                            <?= s($d['name'] . ' - ' . $d['type'] . ' (' . $d['month'] . ')') ?>
                         </option>
                     <?php endforeach; ?>
                 </select>

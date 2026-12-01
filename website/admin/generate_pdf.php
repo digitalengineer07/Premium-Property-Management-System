@@ -104,13 +104,14 @@ if (!function_exists('generateSlipPdf')) {
         $dompdf->render();
 
         // Save PDF file
-        $output = $dompdf->output();
-        $safeName = "slip_" . $elec_id . "_" . time() . ".pdf";
-        $relPath = "uploads/bills/" . $safeName;
-        $savePath = __DIR__ . "/../" . $relPath;
-
-        if (file_put_contents($savePath, $output) === false) {
-            return false;
+        $temp = tmpfile();
+        if (!$temp) return false;
+        try {
+            $output = $dompdf->output();
+            if (fwrite($temp,$output) !== strlen($output)) return false;
+            $relPath = SecureDocumentAccess::save($conn,(int)$row['user_id'],'bills',stream_get_meta_data($temp)['uri'],true);
+        } finally {
+            fclose($temp);
         }
 
         // Update electricity table\'s bill_file with PDF relative path

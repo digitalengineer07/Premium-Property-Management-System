@@ -41,3 +41,8 @@ uploads/*
 /website/uploads/*
 !/website/uploads/.gitkeep
 !/website/uploads/.htaccess
+
+# Ship the offline QR encoder and its redistribution license with the website.
+!/website/assets/js/vendor/
+/website/assets/js/vendor/*
+!/website/assets/js/vendor/toqr/

@@ -1,3 +1,5 @@
+<script src="../assets/js/vendor/toqr/toqr.js"></script>
+<script src="../assets/js/payment-qr.js"></script>
 <div id="scannerModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 10000; align-items: center; justify-content: center; padding: 16px;">
     <div class="panel animate-up" style="max-width: 440px; width: 100%; background: white; text-align: center; padding: 32px 24px 24px 24px; border-radius: 24px; box-shadow: 0 24px 60px rgba(0,0,0,0.1);">
         
@@ -12,7 +14,7 @@
             </div>
             
             <div style="background: white; padding: 16px; border-radius: 20px; display: inline-block; margin-bottom: 24px; box-shadow: 0 8px 30px rgba(0,0,0,0.06);">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&amp;data=<?= rawurlencode("upi://pay?pa=" . RMS_UPI_PAYEE . "&cu=INR") ?>" alt="Owner Scanner" style="width: 220px; height: 220px; display: block; border-radius: 12px; object-fit: contain;">
+                <img data-payment-qr="<?= htmlspecialchars("upi://pay?pa=" . rawurlencode(RMS_UPI_PAYEE) . "&cu=INR", ENT_QUOTES, 'UTF-8') ?>" alt="Owner Scanner" style="width: 220px; height: 220px; display: block; border-radius: 12px; object-fit: contain;">
             </div>
             
             <p style="font-size: 15px; color: #475569; font-weight: 500; margin: 0 0 24px 0;">UPI ID: <?= htmlspecialchars(RMS_UPI_PAYEE, ENT_QUOTES, "UTF-8") ?></p>

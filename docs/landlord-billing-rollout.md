@@ -103,3 +103,21 @@ Open **Payments & Ledger** to check reconciliation findings for the listed rente
 The messaging endpoints return JSON. Web clients use `admin/messages.php` or `renter/messages.php`. Sign in again after upgrading to establish the workspace-bound messaging session. Mobile clients use `api/admin/messages.php` or `api/resident/messages.php` with their bearer token. GET reads the thread. POST sends `message_body` (up to 8,000 UTF-8 bytes). Admins supply `renter_id` on both methods. The resident identity comes from sign-in. Browser POSTs use form data and the `csrf` value returned by GET. Mobile POSTs use JSON. Render returned message text with `textContent` or the native text component.
 
 Use a stable `RMS_WORKSPACE` on dedicated deployments. The original standalone installation derives its messaging scope from its configured database host, port, and name. Preserve this identity when moving a database or plan an explicit thread migration. Replies go to the last admin who wrote in the thread, then to the admin who issued the resident invite, then to the sole admin if there is exactly one. In a legacy workspace with multiple admins and no invite, an admin starts the thread.
+
+## Workspace hardening migration
+
+Use a maintenance window for each workspace. Pause billing, payment submissions, and logins while applying the migration and switching application releases. Keep a verified backup outside the web root. Run the following with the workspace database environment and its own backup path.
+
+~~~sh
+php migrations/20261202_workspace_hardening.php --database=WORKSPACE_DB --backup=/private/workspace.sql --check
+php migrations/20261202_workspace_hardening.php --database=WORKSPACE_DB --backup=/private/workspace.sql
+~~~
+
+Preflight checks standalone rent and combined electricity invoices separately. January 2026, Jan 2026, and 2026-01 map to the same billing month. Paid invoices retain their period reservation. Invalid periods and duplicate renter/month pairs or active claim references stop preflight before schema changes. Review the reported record IDs against receipts before correcting any conflict. MariaDB commits DDL in stages. The migration can be rerun after a failed step. Roll back using the matching application version and backup.
+
+- Existing refresh tokens start individual families with their existing expiry. Rotation preserves that expiry. Reuse revokes every access and refresh token in that family. Mobile logout submits the refresh token.
+- Pending and approved claims reserve their trimmed, case-normalized transaction reference. Rejection releases it. An already posted payment still reserves its bank reference in the ledger.
+- Regular billing closes on move-out. An authenticated billing request can set **final_bill=1** for the recorded departure month, on or after departure. The usual one-invoice-per-month, reading and charge checks still apply. Advance tenants owe no next-month rent on a final bill. The final posting records an audit event.
+- Replace legacy unscoped report links after rollout. Send an authenticated, CSRF-protected form POST to **admin/api_reports.php?endpoint=share** with **report_type** and **billing_period** (YYYY-MM). Use **monthly_dashboard** for the combined report or one section such as **summary**. Revoke a link with an authenticated form POST to **?endpoint=revoke_share** using **share_token** and **csrf**. Links expire in 24 hours.
+- Enable PHP GD with PNG, JPEG and WebP support. Grant PHP write access to **website/uploads/profiles/**. New images are re-encoded in a workspace-specific subdirectory. Keep the existing protected upload rewrite rules and stable workspace identity. Original profile paths continue to work. Deploy the local QR scripts under **website/assets/js/** with the PHP files.
+- For a private schema export, set **RMS_DB_NAME** and run **php tools/generate-schema.php**, redirecting standard output to a private file. The existing admin sync tool reads **website/admin/schema.json**. Verify Apache denies HTTP access to that filename.

@@ -2,6 +2,7 @@
 // admin/auto-reminders.php
 require_once "../db.php";
 require_once "utils_mailer.php";
+require_once __DIR__ . '/../backend/includes/accounting_store.php';
 $cli = PHP_SAPI === 'cli';
 if (!$cli) session_start();
 $provided = $cli ? getenv('RMS_CRON_REQUEST_KEY') : ($_SERVER['HTTP_X_RMS_CRON_KEY'] ?? '');
@@ -24,10 +25,9 @@ $process_done = false;
 // 1. Process Rent Reminders
 $rent_q = mysqli_query($conn, "SELECT r.*, u.name, u.email FROM rent r JOIN users u ON r.user_id = u.id WHERE r.status IN ('Due', 'Partial') AND r.reminder_status = 'Enabled' AND r.due_date < CURDATE()");
 while ($r = mysqli_fetch_assoc($rent_q)) {
-    $qPaid = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as tp FROM payments WHERE bill_type='rent' AND bill_id={$r['id']}");
-    $paid = (float)(mysqli_fetch_assoc($qPaid)['tp'] ?? 0);
-    $rem_due = max(0, (float)$r['rent_amount'] - $paid);
-    if ($rem_due <= 0.01) continue;
+    $balance = accounting_invoice_due($conn, (int)$r['user_id'], 'rent', (int)$r['id'], $r['rent_amount']);
+    if ($balance === 0) continue;
+    $rem_due = accounting_decimal($balance);
 
     $check = mysqli_query($conn, "SELECT id FROM payment_reminders WHERE bill_id = {$r['id']} AND bill_type='Rent' AND sent_at > DATE_SUB(NOW(), INTERVAL 3 DAY)");
     if (mysqli_num_rows($check) == 0 && !empty($r['email'])) {
@@ -47,10 +47,9 @@ while ($r = mysqli_fetch_assoc($rent_q)) {
 // 2. Process Electricity Reminders
 $elec_q = mysqli_query($conn, "SELECT e.*, u.name, u.email FROM electricity e JOIN users u ON e.user_id = u.id WHERE e.status IN ('Due', 'Partial') AND e.reminder_status = 'Enabled' AND e.due_date < CURDATE()");
 while ($e = mysqli_fetch_assoc($elec_q)) {
-    $qPaid = mysqli_query($conn, "SELECT SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)) as tp FROM payments WHERE bill_type IN ('electricity', 'elec_rent') AND bill_id={$e['id']}");
-    $paid = (float)(mysqli_fetch_assoc($qPaid)['tp'] ?? 0);
-    $rem_due = max(0, (float)$e['total_amount'] - $paid);
-    if ($rem_due <= 0.01) continue;
+    $balance = accounting_invoice_due($conn, (int)$e['user_id'], 'electricity', (int)$e['id'], $e['total_amount']);
+    if ($balance === 0) continue;
+    $rem_due = accounting_decimal($balance);
 
     $check = mysqli_query($conn, "SELECT id FROM payment_reminders WHERE bill_id = {$e['id']} AND bill_type='Electricity' AND sent_at > DATE_SUB(NOW(), INTERVAL 3 DAY)");
     if (mysqli_num_rows($check) == 0 && !empty($e['email'])) {

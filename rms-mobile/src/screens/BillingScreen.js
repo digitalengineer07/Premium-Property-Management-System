@@ -97,11 +97,11 @@ const BillingScreen = ({ navigation }) => {
         bill_month: billPeriod,
         previous_reading: prevReadingVal,
         current_reading: currentReadingVal,
-        rate_per_unit: rateVal,
-        rent_amount: rentVal,
-        maintenance: maintVal,
+        rate_per_unit: ratePerUnit || '0',
+        rent_amount: rent || '0',
+        maintenance: maintenance || '0',
         dues: 0,
-        extra_charges: extraVal,
+        extra_charges: extraCharges || '0',
         extra_charges_desc: extraDesc
       };
 

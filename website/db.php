@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/backend/includes/database_connection.php';
+require_once __DIR__ . '/backend/includes/SecureDocumentAccess.php';
 require_once __DIR__ . '/backend/includes/payment_forms.php';
 require_once __DIR__ . '/backend/includes/receipt_signing.php';
 if (session_status() === PHP_SESSION_NONE) {

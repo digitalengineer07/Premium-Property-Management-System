@@ -1,7 +1,8 @@
+import { openPrivateDocument } from '../openPrivateDocument';
 import React, { useState, useEffect } from 'react';
 import { 
   View, Text, StyleSheet, FlatList, TouchableOpacity, 
-  SafeAreaView, TextInput, ActivityIndicator, Image, StatusBar, Platform, Linking 
+  SafeAreaView, TextInput, ActivityIndicator, Image, StatusBar, Platform, Linking, Alert 
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -82,12 +83,18 @@ const ResidentsScreen = ({ navigation }) => {
               <Text style={styles.avatarInitial}>{item.name.charAt(0)}</Text>
             )}
           </View>
-          <View style={styles.residentInfo}>
+          <TouchableOpacity style={styles.residentInfo} disabled={!item.aadhaar_file && !item.agreement_document && !item.electricity_document}
+            onPress={() => Alert.alert('Resident documents', undefined, [
+              ...[['Identity document', 'aadhaar_file'], ['Agreement', 'agreement_document'], ['Electricity document', 'electricity_document']]
+                .filter(([, field]) => item[field]).map(([text, field]) => ({
+                  text, onPress: () => openPrivateDocument('/api/admin/get_residents_directory.php', field, item.id),
+                })),
+            ], { cancelable: true })}>
             <Text style={styles.residentName}>{item.name}</Text>
             <View style={styles.roomBadge}>
               <Text style={styles.roomBadgeText}>Room {item.room_no}</Text>
             </View>
-          </View>
+          </TouchableOpacity>
           <View style={[styles.statusBadge, { backgroundColor: statusObj.bg }]}>
             <Text style={[styles.statusBadgeText, { color: statusObj.text }]}>{statusObj.label}</Text>
           </View>

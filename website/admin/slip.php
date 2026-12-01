@@ -874,7 +874,7 @@ if (!isset($_SESSION['admin']) && isset($_SESSION['user_id'])) {
                 <h3>Meter Reading Photo</h3>
             </div>
             <div class="photo-body">
-                <img src="../uploads/meter_readings/<?php echo htmlspecialchars($display_img); ?>" alt="Meter Reading" class="photo-img">
+                <img src="<?= s(document_link($display_img,(int)$row['user_id'],'meter_readings')) ?>" alt="Meter Reading" class="photo-img">
                 <div class="photo-details">
                     <div class="photo-det-row">
                         <i class='bx bx-calendar'></i>

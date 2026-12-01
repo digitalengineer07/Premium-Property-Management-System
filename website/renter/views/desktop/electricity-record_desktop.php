@@ -85,7 +85,7 @@
     $d_name = $display_name ?? $user['name'] ?? $usr['name'] ?? 'User';
 ?>
 <?php if (!empty($real_pic)): ?>
-    <img src="../<?php echo htmlspecialchars($real_pic); ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
+    <img src="<?= s(document_link($real_pic,0,'profiles')) ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
 <?php else: ?>
     <span style="color: var(--primary-purple); font-weight: 700;"><?php echo strtoupper(substr(trim($d_name), 0, 2)); ?></span>
 <?php endif; ?>

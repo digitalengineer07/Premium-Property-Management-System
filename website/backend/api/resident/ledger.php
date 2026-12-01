@@ -23,6 +23,9 @@ try {
                 if ((int)$existing['user_id'] === $user && accounting_paise($existing['amount']) === $amount) return $existing['sys_tx_id'];
                 throw new InvalidArgumentException('This payment reference is already in use.');
             }
+            if (accounting_query($conn, "SELECT id FROM payments WHERE transaction_id='$utr' LIMIT 1")->num_rows) {
+                throw new InvalidArgumentException('This payment reference has already been posted.');
+            }
             if ($amount <= 0 || $amount > accounting_balances($conn, $user)['net_paise']) {
                 throw new InvalidArgumentException('Payment amount must be positive and within your current balance.');
             }
@@ -30,7 +33,10 @@ try {
             $decimal = accounting_decimal($amount);
             $stmt = mysqli_prepare($conn, "INSERT INTO payment_notifications (user_id,bill_type,bill_id,amount,transaction_id,month,payment_method,sys_tx_id,status) VALUES (?,'total',0,?,?,'Total Balance','UPI',?,'Pending')");
             mysqli_stmt_bind_param($stmt, 'isss', $user, $decimal, $utr, $reference);
-            if (!mysqli_stmt_execute($stmt)) throw new RuntimeException('Unable to save claim.');
+            if (!mysqli_stmt_execute($stmt)) {
+                if (mysqli_stmt_errno($stmt) === 1062) throw new InvalidArgumentException('This payment reference is already in use.');
+                throw new RuntimeException('Unable to save claim.');
+            }
             return $reference;
         });
         echo json_encode(['status'=>'success','reference'=>$reference]);

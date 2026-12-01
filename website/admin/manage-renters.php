@@ -297,7 +297,7 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                         <td style="padding: 12px 16px; border-radius: 12px 0 0 12px;">
                             <div style="display: flex; gap: 12px; align-items: center;">
                                 <?php if ($u['profile_pic']): ?>
-                                    <div style="width: 40px; height: 40px; border-radius: 50%; background-image: url('../<?php echo htmlspecialchars($u['profile_pic']); ?>'); background-size: cover; background-position: center; border: 2px solid var(--bg-main);"></div>
+                                    <div style="width: 40px; height: 40px; border-radius: 50%; background-image: url('<?= s(document_link($u['profile_pic'],(int)$u['id'],'profiles')) ?>'); background-size: cover; background-position: center; border: 2px solid var(--bg-main);"></div>
                                 <?php else: ?>
                                     <?php 
                                         $initials = '';
@@ -307,7 +307,7 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
                                     ?>
                                     <div style="width: 40px; height: 40px; border-radius: 50%; background: rgba(98, 75, 255, 0.05); color: #624BFF; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; border: 2px solid var(--white); box-shadow: 0 2px 5px rgba(98, 75, 255, 0.1); overflow: hidden;">
                                           <?php if (!empty($r['profile_pic'])): ?>
-                                              <img src="../<?php echo htmlspecialchars($r['profile_pic']); ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
+                                              <img src="<?= s(document_link($r['profile_pic'],(int)$r['id'],'profiles')) ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
                                           <?php else: ?>
                                               <?php echo $initials ?: '?'; ?>
                                           <?php endif; ?>

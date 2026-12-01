@@ -233,7 +233,7 @@ if (!isset($_SESSION['admin'])) {
             <div class="dev-banner"></div>
             <div class="dev-profile-section">
                 <div class="dev-img-wrapper">
-                    <img id="profileImage" src="../assets/img/nikhil.png?v=<?php echo time(); ?>" alt="Nikhil Kr.">
+                    <img id="profileImage" src="../developer-photo.php?v=<?php echo time(); ?>" alt="Nikhil Kr.">
                     <div class="dev-img-edit-overlay" onclick="document.getElementById('photoInput').click()">
                         <i class='bx bx-camera'></i> Change
                     </div>
@@ -399,6 +399,7 @@ if (!isset($_SESSION['admin'])) {
             imageSmoothingQuality: 'high',
         }).toBlob(function(blob) {
             const formData = new FormData();
+            formData.append('csrf', <?= json_encode(getCsrfToken()) ?>);
             formData.append('photo', blob, 'nikhil.png');
 
             fetch('upload-dev-photo.php', {

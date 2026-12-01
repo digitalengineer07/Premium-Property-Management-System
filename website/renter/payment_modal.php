@@ -1,3 +1,5 @@
+<script src="../assets/js/vendor/toqr/toqr.js"></script>
+<script src="../assets/js/payment-qr.js"></script>
       <div id="paymentModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 9999; align-items: center; justify-content: center; padding: 16px;">
           <style>
               #paymentModalPanel::-webkit-scrollbar { display: none; }
@@ -261,8 +263,7 @@
                           <script>
                           function showOwnerScannerInline() {
                               let qr = document.getElementById('dynamicQR');
-                              qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=150x150&data='
-                                  + encodeURIComponent(document.getElementById('upiDeepLinkBtn').href);
+                              qr.src = paymentQrImage(document.getElementById('upiDeepLinkBtn').href);
                               qr.style.width = '100%';
                               qr.style.height = 'auto';
                               qr.style.maxWidth = '250px';
@@ -325,7 +326,7 @@
           
           const qrImage = document.getElementById('dynamicQR');
           if (qrImage) {
-              qrImage.src = "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=" + encodeURIComponent(upiUrl);
+              qrImage.src = paymentQrImage(upiUrl);
           }
           
           const deepLinkBtn = document.getElementById('upiDeepLinkBtn');

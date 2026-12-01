@@ -35,11 +35,6 @@ $bill_date = $data->bill_date ?? date('Y-m-d');
 $bill_month = $data->bill_month ?? '';
 $previous_reading = (int)($data->previous_reading ?? 0);
 $current_reading = (int)($data->current_reading ?? 0);
-$rate_per_unit = (float)($data->rate_per_unit ?? 8.0);
-$rent_amount = (float)($data->rent_amount ?? 0);
-$maintenance = (float)($data->maintenance ?? 0);
-$dues = (float)($data->dues ?? 0);
-$extra_charges = (float)($data->extra_charges ?? 0);
 $extra_charges_desc = $data->extra_charges_desc ?? '';
 
 if ($user_id <= 0) {
@@ -118,14 +113,11 @@ require_once __DIR__ . '/../../includes/billing.php';
 try {
     accounting_query($conn, 'START TRANSACTION');
     $validated = accounting_validate_bill($conn, $user_id, (array)$data + ['bill_date' => $bill_date]);
-    $units_consumed = $validated['units'];
-    $rate_per_unit = $validated['values']['rate_per_unit'];
-    $rent_amount = $validated['values']['rent_amount'];
-    $maintenance = $validated['values']['maintenance'];
-    $dues = $validated['values']['dues'];
-    $extra_charges = $validated['values']['extra_charges'];
-    $electricity_amount = $validated['values']['amount'];
+    $month_display = DateTimeImmutable::createFromFormat('!Y-m', $bill_month)->format('F Y');
+    $bill_id = accounting_post_generated_bill($conn, $user_id, $month_display, $bill_date, $previous_reading,
+        $current_reading, $validated, $extra_charges_desc, 'BILL-' . strtoupper(bin2hex(random_bytes(8))));
     $total_amount = $validated['values']['total_amount'];
+    mysqli_commit($conn);
 } catch (Throwable $failure) {
     mysqli_rollback($conn);
     http_response_code(400);
@@ -133,72 +125,6 @@ try {
     echo json_encode(['success'=>false, 'status'=>'error', 'message'=>$message]);
     exit;
 }
-
-// Convert month string if needed (e.g., from '2025-01' to 'January 2025')
-$month_display = $bill_month;
-if (strpos($bill_month, '-') !== false && strlen($bill_month) === 7) {
-    $date_obj = DateTime::createFromFormat('!Y-m', $bill_month);
-    if ($date_obj) {
-        $month_display = $date_obj->format('F Y');
-    }
-}
-
-// Ensure the connection works
-try {
-    // Start transaction
-    // Transaction started before validation and resident locking.
-
-    $stmt = mysqli_prepare($conn, 
-        "INSERT INTO electricity (
-            user_id, month, payment_date, units, previous_reading, current_reading, 
-            units_consumed, rate_per_unit, amount, rent_amount, maintenance, 
-            dues, total_amount, status, created_at, extra_charges, extra_charges_desc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Due', NOW(), ?, ?)"
-    );
-
-    if (!$stmt) {
-        throw new Exception("Prepare failed: " . mysqli_error($conn));
-    }
-
-    mysqli_stmt_bind_param($stmt, "issiiiissssssss",
-        $user_id, 
-        $month_display, 
-        $bill_date,
-        $units_consumed,
-        $previous_reading,
-        $current_reading,
-        $units_consumed,
-        $rate_per_unit,
-        $electricity_amount,
-        $rent_amount,
-        $maintenance,
-        $dues,
-        $total_amount,
-        $extra_charges,
-        $extra_charges_desc
-    );
-
-    if (!mysqli_stmt_execute($stmt)) {
-        throw new Exception("Execute failed: " . mysqli_stmt_error($stmt));
-    }
-
-    $bill_id = mysqli_insert_id($conn);
-    require_once __DIR__ . '/../../includes/allocate_payment.php';
-    recalculate_bill_status($conn, 'electricity', $bill_id);
-    $rent_period = $validated['rent_month'];
-    accounting_query($conn, "UPDATE electricity SET rent_month='$rent_period', due_date=DATE_ADD(payment_date, INTERVAL 10 DAY) WHERE id=$bill_id");
-
-    
-    
-    // Legacy pending_adjustment logic removed
-
-    require_once __DIR__ . '/../../includes/allocate_payment.php';
-    $wallet = mysqli_fetch_assoc(accounting_query($conn, "SELECT advance_payment FROM users WHERE id=$user_id"))['advance_payment'];
-    if (accounting_paise($wallet) > 0) {
-        $ref = 'SYS_ADV_' . bin2hex(random_bytes(8));
-        allocate_bulk_payment($conn, $user_id, $wallet, 'Advance Wallet Auto-Deduction', $ref, $ref, null, true);
-    }
-    mysqli_commit($conn);
 
     http_response_code(200);
     echo json_encode([
@@ -208,12 +134,4 @@ try {
         'total_amount' => $total_amount
     ]);
 
-} catch (Throwable $e) {
-    mysqli_rollback($conn);
-    http_response_code(500);
-    echo json_encode([
-        'status' => 'error',
-        'message' => 'Failed to save bill'
-    ]);
-}
 ?>

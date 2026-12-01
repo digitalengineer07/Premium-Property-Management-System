@@ -203,6 +203,8 @@ $admin_user = s($_SESSION['admin']);
             box-shadow: 0 12px 25px rgba(99, 102, 241, 0.4) !important;
         }
     </style>
+<script src="../assets/js/vendor/toqr/toqr.js"></script>
+<script src="../assets/js/payment-qr.js"></script>
 </head>
 <body>
 
@@ -424,10 +426,11 @@ function generateAdvanceQR() {
     let amount = parseFloat(document.getElementById('totalPaymentInput').value) || 0;
     if (amount > 0) {
         let upiId = <?= json_encode(RMS_UPI_PAYEE) ?>;
-        let name = "Nikhil Kumar";
+        let name = <?= json_encode(HOUSE_NAME, JSON_HEX_TAG) ?>;
+        if (!upiId) return;
         let upiUrl = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(name)}&tr=ADVANCE&am=${amount}&cu=INR`;
         let qrImg = document.getElementById('advanceQRImg');
-        qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(upiUrl)}`;
+        qrImg.src = paymentQrImage(upiUrl);
         document.getElementById('advanceQRContainer').style.display = 'block';
     } else {
         alert("Please enter an initial payment amount greater than 0 first.");

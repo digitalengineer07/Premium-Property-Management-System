@@ -125,7 +125,7 @@ try {
             "profile" => [
                 "name" => $user['name'] ? $user['name'] : $user['username'],
                 "room_no" => $user['room_no'] ? $user['room_no'] : "N/A",
-                "profile_pic" => $user['profile_pic'],
+                "profile_pic" => SecureDocumentAccess::url($conn,(string)$user['profile_pic'],(int)$api_identity['id'],'profiles'),
                 "current_month" => date('M Y')
             ],
             "kpis" => [

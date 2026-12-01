@@ -32,25 +32,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['aadhar_file'])) {
     if (verifyCsrfToken($_POST['csrf'] ?? '') && $file['error'] === UPLOAD_ERR_OK) {
         $ext = validated_upload_extension($file, true);
         if ($ext !== null) {
-            $upload_dir = '../uploads/documents/';
-            if (!is_dir($upload_dir)) mkdir($upload_dir, 0777, true);
-            
-            $new_name = 'aadhar_' . $user_id . '_' . time() . '.' . $ext;
-            $db_path = 'uploads/documents/' . $new_name;
-            
-            if (move_uploaded_file($file['tmp_name'], $upload_dir . $new_name)) {
+            try {
+                $db_path=SecureDocumentAccess::upload($conn,$user_id,'aadhaar',$file);
                 $stmt = mysqli_prepare($conn, "UPDATE users SET aadhaar_file = ? WHERE id = ?");
                 mysqli_stmt_bind_param($stmt, "si", $db_path, $user_id);
-                mysqli_stmt_execute($stmt);
+                if (!mysqli_stmt_execute($stmt)) throw new RuntimeException();
                 mysqli_stmt_close($stmt);
                 $upload_msg = "Identity Proof uploaded successfully!";
                 
                 if ($is_ajax) {
                     header('Content-Type: application/json');
-                    echo json_encode(['success' => true, 'msg' => $upload_msg, 'url' => '../' . $db_path]);
+                    echo json_encode(['success' => true, 'msg' => $upload_msg, 'url' => document_link($db_path,$user_id)]);
                     exit;
                 }
-            } else {
+            } catch (Throwable $e) {
                 $upload_err = "Failed to save the file.";
             }
         } else {
@@ -79,9 +74,7 @@ $documents = [];
 if (!empty($user_docs['aadhaar_file'])) {
     $aadhaar_url = '';
     if (!empty($user_docs['aadhaar_file'])) {
-        $doc_name = basename($user_docs['aadhaar_file']);
-        $folder = (strpos($user_docs['aadhaar_file'], 'aadhaar/') !== false) ? 'aadhaar' : 'documents';
-        $aadhaar_url = '../view_document.php?folder=' . $folder . '&file=' . urlencode($doc_name);
+        $aadhaar_url = document_link($user_docs['aadhaar_file'],0,'aadhaar');
     }
     
     if ($aadhaar_url) {
@@ -96,11 +89,11 @@ if (!empty($user_docs['aadhaar_file'])) {
         ];
     }
 
+}
+if (!empty($user_docs['agreement_document'])) {
     $agree_url = '';
     if (!empty($user_docs['agreement_document'])) {
-        $doc_name = basename($user_docs['agreement_document']);
-        $folder = (strpos($user_docs['agreement_document'], 'agreements/') !== false) ? 'agreements' : 'documents';
-        $agree_url = '../view_document.php?folder=' . $folder . '&file=' . urlencode($doc_name);
+        $agree_url = document_link($user_docs['agreement_document'],0,'agreements');
     }
     $date_str = date('d M Y', strtotime($user_docs['agreement_upload_date'] ?? 'now'));
     $documents[] = [
@@ -118,8 +111,7 @@ if (!empty($user_docs['electricity_document'])) {
     $date_str = date('d M Y', strtotime($user_docs['electricity_upload_date'] ?? 'now'));
     $elec_url = '';
     if (!empty($user_docs['electricity_document'])) {
-        $doc_name = basename($user_docs['electricity_document']);
-        $elec_url = '../view_document.php?file=' . urlencode($doc_name);
+        $elec_url = document_link($user_docs['electricity_document'],0,'documents');
     }
     $documents[] = [
         'name' => 'Electricity Copy', 'desc' => 'Utility Document', 'category' => 'Utility', 'cat_color' => '#10B981', 'cat_bg' => 'rgba(16, 185, 129, 0.1)',

@@ -79,7 +79,7 @@ def create_schema(index):
         CREATE TABLE admin (id INT PRIMARY KEY AUTO_INCREMENT, username VARCHAR(50), password VARCHAR(255)) ENGINE=InnoDB;
         CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50), name VARCHAR(100), email VARCHAR(255),
             password VARCHAR(255), room_no INT, status VARCHAR(10), last_login DATETIME, must_change_password INT DEFAULT 1,
-            advance_payment DECIMAL(12,2) DEFAULT 0, phone VARCHAR(20), fixed_rent DECIMAL(12,2) DEFAULT 100,
+            profile_pic VARCHAR(255), advance_payment DECIMAL(12,2) DEFAULT 0, phone VARCHAR(20), fixed_rent DECIMAL(12,2) DEFAULT 100,
             fixed_maintenance DECIMAL(12,2) DEFAULT 0, rent_billing_mode VARCHAR(10) DEFAULT 'arrears',
             pending_adjustment DECIMAL(12,2) DEFAULT 0, base_reading INT DEFAULT 0) ENGINE=InnoDB;
         CREATE TABLE rent (id INT PRIMARY KEY,user_id INT, month VARCHAR(20),rent_amount DECIMAL(12,2)) ENGINE=InnoDB;
@@ -94,7 +94,7 @@ def create_schema(index):
         CREATE TABLE auth_audit_logs (id INT PRIMARY KEY AUTO_INCREMENT,user_id INT NULL,role VARCHAR(20),action VARCHAR(32),ip_address VARCHAR(45),device_info VARCHAR(255));
         CREATE TABLE login_rate_limits (bucket CHAR(64) PRIMARY KEY,failures INT DEFAULT 0,expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE auth_refresh_sessions (refresh_hash CHAR(64) PRIMARY KEY,access_hash CHAR(64) UNIQUE,
-            account_id INT,role VARCHAR(20),password_fingerprint CHAR(64),expires_at DATETIME) ENGINE=InnoDB;
+            account_id INT,role VARCHAR(20),password_fingerprint CHAR(64),family_id CHAR(64),consumed_at DATETIME,expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE admin_password_resets (admin_id INT PRIMARY KEY,secret_hash CHAR(64),issued_at DATETIME,expires_at DATETIME) ENGINE=InnoDB;
         CREATE TABLE workspace_activation_receipts (code_hash CHAR(64) PRIMARY KEY) ENGINE=InnoDB;
         CREATE TABLE resident_recovery_codes (resident_id INT PRIMARY KEY, otp_hash VARCHAR(255),
@@ -141,6 +141,9 @@ def main():
             slots.write_text(json.dumps(slot_config))
             registry = Path(directory) / "registry.sqlite"
             registry.touch()
+            storage = Path(directory)/'private-uploads'
+            storage.mkdir()
+            document_key = secrets.token_hex(32)
             servers.append(start_server(2, directory_port, config, {
                 "RMS_DIRECTORY_SIGNUP_FILE": str(slots),
                 "RMS_DIRECTORY_REGISTRY_FILE": str(registry),
@@ -157,7 +160,12 @@ def main():
                                     '--database=' + name, '--backup=' + backup], check=True, capture_output=True,
                                    env={**os.environ, 'RMS_DB_HOST':'127.0.0.1', 'RMS_DB_PORT':DB_PORT,
                                         'RMS_DB_USER':'root', 'RMS_DB_PASSWORD':''})
+                subprocess.run([PHP,str(ROOT/'migrations/20261202_document_access_logs.php'),
+                                '--database='+name,'--backup='+backup],check=True,capture_output=True,
+                               env={**os.environ,'RMS_DB_HOST':'127.0.0.1','RMS_DB_PORT':DB_PORT,
+                                    'RMS_DB_USER':'root','RMS_DB_PASSWORD':''})
                 servers.append(start_server(index, number, config, {
+                    "RMS_UPLOAD_DIR": str(storage), "RMS_DOC_SIGNING_SECRET": document_key,
                     "RMS_WORKSPACE_DIRECTORY_URL": directory_base,
                     "RMS_WORKSPACE_PUBLISH_KEY": publish_keys[index],
                     "RMS_WORKSPACE_ACTIVATION_EXPIRES_AT": str(int(time.time()) + 3600),
@@ -227,6 +235,21 @@ def main():
                     INSERT INTO resident_enrollment
                     SELECT 1,'{fingerprint}','{invite_hash}',id,DATE_ADD(NOW(),INTERVAL 1 HOUR),NULL FROM admin;
                     INSERT INTO rent VALUES (1,1,'November 2026',{amount:.2f});""")
+                file_name='0'*32+'.pdf'
+                category=storage/f'local-test-{index}'/'documents'
+                category.mkdir(parents=True)
+                contents=f'%PDF-1.4\nWorkspace {index}\n%%EOF'.encode()
+                (category/file_name).write_bytes(contents)
+                mysql(f"USE {name}; UPDATE users SET profile_pic='uploads/documents/{file_name}' WHERE id=1; "
+                      f"INSERT INTO private_documents VALUES('local-test-{index}',1,'uploads/documents/{file_name}',"
+                      f"'documents/{file_name}','{hashlib.sha256(contents).hexdigest()}')")
+            # Both fixtures deliberately share the signing key, viewer IDs and private relative path.
+            def read_document(base,path,token):
+                try:
+                    with urlopen(Request(base+'/'+path,headers={'Authorization':'Bearer '+token}),timeout=5) as response:
+                        return response.status,response.read()
+                except HTTPError as error:
+                    return error.code,error.read()
             for index, base in enumerate(bases):
                 request(base, "auth/login.php", {**auth, "username": "resident", "role": "resident"}, expected=401)
                 invite = {"id": ids[index], "invite_code": invites[index], "password": PASSWORD}
@@ -279,6 +302,16 @@ def main():
                 assert [m['sender_role'] for m in request(base, 'admin/messages.php?renter_id=1', token=admin_token)['messages']] == ['admin', 'renter']
                 profile = request(base, "resident/profile.php", token=resident_token)["data"]
                 assert profile["name"] == f"Resident {index}" and int(profile["room_no"]) == 101
+                doc=profile['profile_pic']
+                assert read_document(base,doc,resident_token)==(200,f'%PDF-1.4\nWorkspace {index}\n%%EOF'.encode())
+                assert read_document(bases[1-index],doc,resident_token)==(403,b'')
+                if index==0:
+                    foreign_token=request(bases[1], "auth/login.php", {**auth,"role":"admin"})['token']
+                    assert read_document(bases[1],doc,foreign_token)==(403,b'')
+                    first_link=doc
+                else:
+                    assert read_document(base,first_link,resident_token)==(403,b'')
+                assert int(mysql(f"SELECT COUNT(*) FROM {schemas[1-index][0]}.document_access_logs WHERE action='DENIED'").splitlines()[-1])>0
                 ledger = request(base, "resident/ledger.php", token=resident_token)
                 assert len(ledger["bills"]) == 1 and ledger["due"] == f"{(index + 1) * 100}.01"
                 assert ledger["payee"] == f"test-landlord{index}@upi"
@@ -290,6 +323,13 @@ def main():
                 rotated = request(base, "auth/refresh.php", {"refresh_token": login["refresh_token"]})
                 assert rotated["token"] != login["token"] and rotated["expires_in"] == 1200
                 request(base, "auth/refresh.php", {"refresh_token": login["refresh_token"]}, expected=401)
+                request(base, "resident/profile.php", token=rotated["token"], expected=401)
+                request(base, "auth/refresh.php", {"refresh_token": rotated["refresh_token"]}, expected=401)
+                independent = request(base, "auth/login.php", {**auth, "username":"resident", "role":"resident"})
+                access_hash = hashlib.sha256(independent['token'].encode()).hexdigest()
+                mysql(f"USE {schemas[index][0]}; UPDATE api_sessions SET expires_at=NOW()-INTERVAL 1 SECOND WHERE token_hash='{access_hash}'")
+                request(base, "auth/logout.php", {"refresh_token":independent["refresh_token"]}, independent["token"])
+                request(base, "auth/refresh.php", {"refresh_token":independent["refresh_token"]}, expected=401)
                 request(bases[1-index], "auth/refresh.php", {"refresh_token": rotated["refresh_token"]}, expected=403)
                 request(base, "resident/profile.php", token=login["token"], expected=401)
                 mysql(f"USE {schemas[index][0]}; UPDATE users SET status='inactive' WHERE id=1;")

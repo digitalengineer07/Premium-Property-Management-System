@@ -76,8 +76,8 @@
             <?php endif; ?>
         </div>
         <a href="#" class="header-profile-btn" onclick="openMobileProfile(); return false;" style="width: 38px; height: 38px; border-radius: 50%; overflow: hidden; border: 2px solid rgba(255,255,255,0.2); display: block; text-decoration: none;">
-            <?php if (!empty($user['profile_pic']) && file_exists("../" . $user['profile_pic'])): ?>
-                <img src="../<?php echo htmlspecialchars($user['profile_pic']); ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
+            <?php if (!empty($user['profile_pic'])): ?>
+                <img src="<?= s(document_link($user['profile_pic'],0,'profiles')) ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
             <?php else: ?>
                 <div style="width: 100%; height: 100%; background: #624BFF; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; font-weight: 800;">
                     <?php echo strtoupper(substr(trim($user['name'] ?? ($user['username'] ?? 'U')), 0, 1)); ?>
@@ -257,7 +257,7 @@
                     
                     <?php if(!empty($q['attachment'])): ?>
                         <div style="margin-bottom: 12px;">
-                            <a href="../<?php echo htmlspecialchars($q['attachment']); ?>" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: var(--primary-light); padding: 8px 12px; border-radius: 8px; text-decoration: none; width: 100%; justify-content: center;">
+                            <a href="<?= s(document_link($q['attachment'],0,'queries')) ?>" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: var(--primary-light); padding: 8px 12px; border-radius: 8px; text-decoration: none; width: 100%; justify-content: center;">
                                 <i class='bx bx-image'></i> View Attached Image
                             </a>
                         </div>

@@ -85,7 +85,7 @@
     $d_name = $display_name ?? $user['name'] ?? $usr['name'] ?? 'User';
 ?>
 <?php if (!empty($real_pic)): ?>
-    <img src="../<?php echo htmlspecialchars($real_pic); ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
+    <img src="<?= s(document_link($real_pic,0,'profiles')) ?>" alt="Profile" style="width: 100%; height: 100%; object-fit: cover;">
 <?php else: ?>
     <span style="color: var(--primary-purple); font-weight: 700;"><?php echo strtoupper(substr(trim($d_name), 0, 2)); ?></span>
 <?php endif; ?>
@@ -341,7 +341,7 @@
                                     <p style="font-size: 13px; color: var(--text-dark); margin: 0; line-height: 1.6;"><strong>Full Message:</strong><br><span style="color: var(--text-gray); font-size: 13px;"><?php echo nl2br(htmlspecialchars($q['message'])); ?></span></p>
                                     <?php if(!empty($q['attachment'])): ?>
                                         <div style="margin-top: 10px;">
-                                            <a href="../<?php echo htmlspecialchars($q['attachment']); ?>" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: var(--primary-light); padding: 6px 12px; border-radius: 6px; text-decoration: none;">
+                                            <a href="<?= s(document_link($q['attachment'],0,'queries')) ?>" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--primary); background: var(--primary-light); padding: 6px 12px; border-radius: 6px; text-decoration: none;">
                                                 <i class='bx bx-image'></i> View Attachment
                                             </a>
                                         </div>

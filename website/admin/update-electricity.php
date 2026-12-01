@@ -60,33 +60,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
             /* ---------- Handle scanned bill upload ---------- */
             $billPath = null;
             if (!empty($_FILES['bill_file']) && $_FILES['bill_file']['error'] !== UPLOAD_ERR_NO_FILE) {
-                $f = $_FILES['bill_file'];
-                if ($f['error'] !== UPLOAD_ERR_OK) {
-                    $errmsg = "Bill upload error.";
-                } else {
-                    $allowed = ['image/jpeg'=>'jpg','image/png'=>'png','application/pdf'=>'pdf'];
-                    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                    $mime = finfo_file($finfo, $f['tmp_name']);
-                    finfo_close($finfo);
+                try { $billPath=SecureDocumentAccess::upload($conn,$user_id,'bills',$_FILES['bill_file'],true,10); }
+                catch (Throwable $e) { $errmsg='Unable to store the scanned bill.'; }
 
-                    if (!isset($allowed[$mime])) {
-                        $errmsg = "Bill must be JPG, PNG or PDF.";
-                    } elseif ($f['size'] > 10*1024*1024) {
-                        $errmsg = "Bill file must be under 10MB.";
-                    } else {
-                        $ext = $allowed[$mime];
-                        $safe = $user_id . "_bill_" . bin2hex(random_bytes(16)) . "." . $ext;
-                        $destDir = __DIR__ . "/../uploads/bills/";
-                        if (!is_dir($destDir)) mkdir($destDir, 0777, true);
-
-                        if (!move_uploaded_file($f['tmp_name'], $destDir . $safe)) {
-                            $errmsg = "Failed to save bill file.";
-                        } else {
-                            chmod($destDir . $safe, 0644);
-                            $billPath = "uploads/bills/" . $safe;
-                        }
-                    }
-                }
             }
 
             /* ---------- INSERT or UPDATE ---------- */
@@ -97,7 +73,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
                     if ($elec_id <= 0) throw new RuntimeException('Use Bill Generation to create a new monthly invoice.');
                     accounting_update_bill($conn, $elec_id, $user_id, $_POST, $billPath);
                 } catch (Throwable $failure) {
-                    if ($billPath !== null) unlink(__DIR__ . '/../' . $billPath);
                     $errmsg = $failure->getMessage();
                 }
                 if ($errmsg === '') {
@@ -437,7 +412,7 @@ if ($elec_id > 0) {
                             <input type="file" name="bill_file" accept=".jpg,.png,.jpeg,.pdf" style="padding: 10px; cursor: pointer; background: transparent; border: 1px dashed var(--border);">
                             <?php if (!empty($elec_row['bill_file'])): ?>
                                 <div style="margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
-                                    <a href="../<?php echo htmlspecialchars($elec_row['bill_file']); ?>" target="_blank" class="btn-outline" style="font-size: 12px; padding: 6px 14px;"><i class='bx bx-download'></i> View Current Scan</a>
+                                    <a href="<?= s(document_link($elec_row['bill_file'],0,'bills')) ?>" target="_blank" class="btn-outline" style="font-size: 12px; padding: 6px 14px;"><i class='bx bx-download'></i> View Current Scan</a>
                                     <a href="slip.php?elec_id=<?php echo (int)$elec_row['id']; ?>" target="_blank" class="btn-primary" style="font-size: 12px; padding: 6px 14px; background: var(--primary-purple);"><i class='bx bx-receipt'></i> View Gen PDF</a>
                                 </div>
                             <?php endif; ?>

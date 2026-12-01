@@ -28,7 +28,7 @@ function auth_verify_account($conn, string $username, string $password, string $
 
 function auth_revoke_account($conn, string $role, int $id): void {
     if (!in_array($role, ['admin','resident'], true)) throw new InvalidArgumentException('Invalid role.');
-    accounting_query($conn, "DELETE FROM auth_refresh_sessions WHERE account_id=$id AND role='$role'");
+    accounting_query($conn, "UPDATE auth_refresh_sessions SET consumed_at=COALESCE(consumed_at,NOW()) WHERE account_id=$id AND role='$role'");
     accounting_query($conn, "UPDATE api_sessions SET revoked_at=NOW() WHERE account_id=$id AND role='$role' AND revoked_at IS NULL");
 }
 

@@ -60,6 +60,10 @@ function accounting_bill_paid($conn, int $user, string $table, int $id): int {
     return accounting_paise($row[0]);
 }
 
+function accounting_invoice_due($conn, int $user, string $table, int $billId, string $gross): int {
+    return max(0, accounting_paise($gross) - accounting_bill_paid($conn, $user, $table, $billId));
+}
+
 function accounting_post($conn, int $user, string $type, int $id, string $month, int $total, string $mode, int $paid, string $transaction, string $reference, ?string $date = null, ?string $time = null) {
     $total = accounting_decimal($total);
     $paid = accounting_decimal($paid);
