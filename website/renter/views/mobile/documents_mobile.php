@@ -529,7 +529,7 @@
                         <div class="m-doc-actions">
                             <?php if (!empty($doc['url'])): ?>
                             <a href="<?php echo htmlspecialchars($doc['url']); ?>" target="_blank" class="m-action-btn"><i class='bx bx-show'></i></a>
-                            <a href="<?php echo htmlspecialchars($doc['url']); ?>" download class="m-action-btn"><i class='bx bx-download'></i></a>
+                            <a href="<?php echo htmlspecialchars($doc['url']); ?>&amp;download=1" download class="m-action-btn"><i class='bx bx-download'></i></a>
                             <?php endif; ?>
                         </div>
                     </div>

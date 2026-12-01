@@ -32,9 +32,16 @@ $fields = [
     'agreement' => 'agreement_document=NULL, agreement_upload_date=NULL, agreement_expiry_date=NULL',
     'electricity' => 'electricity_document=NULL, electricity_upload_date=NULL',
 ];
-$stmt = $conn->prepare("UPDATE users SET {$fields[$type]} WHERE id=?");
-$stmt->bind_param('i',$user_id);
-if (!$stmt->execute()) { http_response_code(503); exit('Document update failed.'); }
-
+$column = ['aadhaar'=>'aadhaar_file','agreement'=>'agreement_document','electricity'=>'electricity_document'][$type];
+$category = ['aadhaar'=>'aadhaar','agreement'=>'agreements','electricity'=>'documents'][$type];
+$old = accounting_atomic($conn,function () use ($conn,$column,$fields,$type,$user_id) {
+    $row = accounting_query($conn,"SELECT $column FROM users WHERE id=$user_id FOR UPDATE")->fetch_row();
+    accounting_query($conn,"UPDATE users SET {$fields[$type]} WHERE id=$user_id");
+    return $row[0] ?? '';
+});
+if ($old !== '') {
+    try { SecureDocumentAccess::purgeDetached($conn,$user_id,SecureDocumentAccess::logical($old,$category)); }
+    catch (Throwable $error) { error_log('Detached document cleanup requires a retry for resident '.$user_id); }
+}
 header("Location: view-renter.php?id=" . $user_id . "&success=doc_deleted");
 exit;

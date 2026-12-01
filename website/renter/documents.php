@@ -538,7 +538,7 @@ $pending_count = 3 - $verified_count;
                             cells[5].innerHTML = `
                                 <div style="display: flex;">
                                     <a href="${data.url}" target="_blank" class="action-btn" style="text-decoration: none;" title="View"><i class='bx bx-show'></i></a>
-                                    <a href="${data.url}" download class="action-btn" style="text-decoration: none;" title="Download"><i class='bx bx-download'></i></a>
+                                    <a href="${data.url}&amp;download=1" download class="action-btn" style="text-decoration: none;" title="Download"><i class='bx bx-download'></i></a>
                                 </div>
                             `;
                             tr.style.animation = "fadeIn 1s";

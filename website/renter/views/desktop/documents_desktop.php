@@ -217,7 +217,7 @@
                                     <div style="display: flex;">
                                         <?php if (!empty($doc['url'])): ?>
                                         <a href="<?php echo htmlspecialchars($doc['url']); ?>" target="_blank" class="action-btn" style="text-decoration: none;" title="View"><i class='bx bx-show'></i></a>
-                                        <a href="<?php echo htmlspecialchars($doc['url']); ?>" download class="action-btn" style="text-decoration: none;" title="Download"><i class='bx bx-download'></i></a>
+                                        <a href="<?php echo htmlspecialchars($doc['url']); ?>&amp;download=1" download class="action-btn" style="text-decoration: none;" title="Download"><i class='bx bx-download'></i></a>
                                         <?php else: ?>
                                         <button class="action-btn" disabled style="opacity: 0.5; cursor: not-allowed;"><i class='bx bx-show'></i></button>
                                         <button class="action-btn" disabled style="opacity: 0.5; cursor: not-allowed;"><i class='bx bx-download'></i></button>

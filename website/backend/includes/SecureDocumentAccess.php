@@ -89,9 +89,10 @@ final class SecureDocumentAccess {
         return preg_match('~^uploads/([a-z_]+)/(?:[a-f0-9]{32}/)?[^/]+$~D',$value,$m) && in_array($m[1],array_column(self::SOURCES,3),true) ? $value : '';
     }
     public static function url(mysqli $conn, string $source, int $owner=0, string $category='documents', string $endpoint='view_document.php'): string {
-        $actor=self::actor($conn);
         $source=self::logical($source,$category);
-        if (!$actor || !$source) return '';
+        if (!$source) return '';
+        $actor=self::actor($conn);
+        if (!$actor) return '';
         if ($actor[1]==='renter') {
             if ($owner && $owner!==$actor[0]) return '';
             $owner=$actor[0];
@@ -118,12 +119,37 @@ final class SecureDocumentAccess {
         $base=basename($source);
         foreach (self::SOURCES as [$table,$ownerField,$column,$category]) {
             $short = $source === "uploads/$category/$base" ? $base : $source;
-            $stmt=$conn->prepare("SELECT 1 FROM $table WHERE $ownerField=? AND BINARY $column IN (?,?) LIMIT 1");
-            if (!$stmt) continue; // Historical schemas may omit optional attachments.
+            $stmt=$conn->stmt_init();
+            if (!$stmt->prepare("SELECT 1 FROM $table WHERE $ownerField=? AND BINARY $column IN (?,?) LIMIT 1")) {
+                // Read the statement's own diagnostic. Releasing earlier statements resets connection errno.
+                if (in_array($stmt->errno,[1054,1146],true)) continue;
+                throw new RuntimeException('Cannot verify ownership for '.$table.'.'.$column.' ('.$stmt->errno.').');
+            }
             $stmt->bind_param('iss',$owner,$source,$short);
-            if ($stmt->execute() && $stmt->get_result()->num_rows) return true;
+            if (!$stmt->execute()) throw new RuntimeException('Cannot verify document ownership.');
+            if ($stmt->get_result()->num_rows) return true;
         }
         return false;
+    }
+    // Run after commit. Only opaque private files can be removed.
+    public static function purgeDetached(mysqli $conn,int $owner,?string $source=null): void {
+        $ws=self::workspace();
+        $stmt=$conn->prepare('SELECT source_path,relative_path FROM private_documents WHERE workspace_slug=? AND renter_id=? AND (? IS NULL OR source_path=?)');
+        $stmt->bind_param('siss',$ws,$owner,$source,$source);
+        $stmt->execute();
+        foreach ($stmt->get_result() as $row) {
+            if (self::attached($conn,$owner,$row['source_path'])) continue;
+            $relative=$row['relative_path'];
+            try {
+                $file=self::physical($relative);
+                if (!unlink($file)) throw new RuntimeException('Could not remove detached file.');
+            } catch (InvalidArgumentException $missing) {
+                // An earlier attempt may already have removed the file.
+            }
+            $delete=$conn->prepare('DELETE FROM private_documents WHERE workspace_slug=? AND renter_id=? AND relative_path=?');
+            $delete->bind_param('sis',$ws,$owner,$relative);
+            $delete->execute();
+        }
     }
     public static function serveDocument(mysqli $conn,bool $download=false,bool $adminOnly=false): void {
         header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
@@ -160,6 +186,7 @@ final class SecureDocumentAccess {
             if (session_status()===PHP_SESSION_ACTIVE) session_write_close();
             fpassthru($stream); fclose($stream);
         } catch (Throwable $e) {
+            if (!$e instanceof InvalidArgumentException) error_log('Document service: '.$e->getMessage());
             try { self::audit($conn,$actor,$owner,$path,'DENIED'); } catch (Throwable $log) { error_log('Document denial audit unavailable.'); }
             http_response_code($e instanceof InvalidArgumentException ? 403 : 503);
         }
@@ -202,7 +229,7 @@ final class SecureDocumentAccess {
                 imagesavealpha($im,true);
                 if (!imagepng($im,$physical)) throw new RuntimeException('Cannot write image.');
             } elseif (!copy($tmp,$physical)) throw new RuntimeException('Cannot save document.');
-            chmod($physical,0600);
+            if (!chmod($physical,0600)) throw new RuntimeException('Private document permissions unavailable.');
             $source='uploads/'.$relative;
             accounting_atomic($conn,fn()=>self::register($conn,$owner,$relative,$source,hash_file('sha256',$physical),$actor));
             // Outside the main transaction, failed form updates must not leave accessible files.

@@ -152,7 +152,7 @@ function send_payment_reminder_email($to_email, $renter_name, $overdue_bills, $a
                     
                     <p style='margin-top:30px;'>Please clear these payments by visiting your dashboard. If you have already paid, please ignore this email or upload your receipt for verification.</p>
                     
-                    <center><a href='https://succorkart.in/login.php' class='btn'>Log In to Dashboard</a></center>
+                    " . (rms_app_url('/login.php') ? "<center><a href='" . s(rms_app_url('/login.php')) . "' class='btn'>Log In to Dashboard</a></center>" : "") . "
                 </div>
                 <div class='footer'>
                     <p><strong>Madhav Kunj</strong></p>
@@ -165,10 +165,6 @@ function send_payment_reminder_email($to_email, $renter_name, $overdue_bills, $a
 
         $mail->Body = $message;
         $mail->AltBody = "Hi $renter_name, this is a reminder to clear your pending dues of ₹" . format_inr($amount_due, 2) . ". Please login to your dashboard.";
-
-        if ($pdf_file_path && file_exists(__DIR__ . '/../' . $pdf_file_path)) {
-            $mail->addAttachment(__DIR__ . '/../' . $pdf_file_path);
-        }
 
         return $mail->send();
     } catch (Exception $e) {
@@ -238,7 +234,7 @@ function send_password_reset_otp($to_email, $renter_name, $otp) {
 }
 
 /**
- * Sends a payment receipt email with optional PDF.
+ * Sends a receipt notice. Private documents are opened after dashboard sign-in.
  */
 function send_payment_receipt_email($to_email, $renter_name, $details, $amount_paid, $pdf_file_path = null) {
     if (empty($to_email)) return false;
@@ -281,7 +277,7 @@ function send_payment_receipt_email($to_email, $renter_name, $details, $amount_p
                 
                 <p style='margin-top:30px;'>Thank you for your prompt payment!</p>
                 
-                <center><a href='https://succorkart.in/login.php' class='btn'>Log In to Dashboard</a></center>
+                " . (rms_app_url('/login.php') ? "<center><a href='" . s(rms_app_url('/login.php')) . "' class='btn'>Log In to Dashboard</a></center>" : "") . "
             </div>
             <div class='footer'>
                 <p><strong>Madhav Kunj</strong></p>
@@ -303,19 +299,6 @@ function send_payment_receipt_email($to_email, $renter_name, $details, $amount_p
     $body .= "Content-Type: text/html; charset=iso-8859-1\r\n";
     $body .= "Content-Transfer-Encoding: 7bit\r\n\r\n";
     $body .= $message . "\r\n\r\n";
-
-    // Handle PDF Attachment if it exists
-    if ($pdf_file_path && file_exists(__DIR__ . '/../' . $pdf_file_path)) {
-        $file_content = file_get_contents(__DIR__ . '/../' . $pdf_file_path);
-        $encoded_file = chunk_split(base64_encode($file_content));
-        $filename = basename($pdf_file_path);
-
-        $body .= "--" . $boundary . "\r\n";
-        $body .= "Content-Type: application/pdf; name=\"" . $filename . "\"\r\n";
-        $body .= "Content-Disposition: attachment; filename=\"" . $filename . "\"\r\n";
-        $body .= "Content-Transfer-Encoding: base64\r\n\r\n";
-        $body .= $encoded_file . "\r\n\r\n";
-    }
 
     $body .= "--" . $boundary . "--";
 

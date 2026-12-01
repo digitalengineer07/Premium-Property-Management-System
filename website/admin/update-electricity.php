@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_elec'])) {
                 if ($errmsg === '') {
                 /* ---------- AUTO GENERATE PDF ---------- */
                 require_once __DIR__ . "/generate_pdf.php";
-                $pdf = generateSlipPdf($conn, $elec_id);
+                $pdf = $billPath === null ? generateSlipPdf($conn, $elec_id) : false;
 
                 if ($pdf !== false) {
                     logAction($conn, "admin", $_SESSION['admin_id'], "Generated PDF slip for electricity ID $elec_id");

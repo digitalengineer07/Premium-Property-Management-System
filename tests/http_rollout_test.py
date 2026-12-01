@@ -3,8 +3,9 @@ import hashlib, hmac, os, time, subprocess
 import base64, http.cookiejar, json, re, secrets, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 
-BASE = 'http://127.0.0.1:8091/'
-fixture = json.loads((Path(__file__).parent.parent / '.rollout-backups/http-fixture.json').read_text())
+BASE = 'http://127.0.0.1:' + str(int(os.getenv('RMS_HTTP_TEST_PORT','8091'))) + '/'
+fixture_path=Path(os.getenv('RMS_HTTP_FIXTURE_FILE') or Path(__file__).resolve().parents[1]/'.rollout-backups/http-fixture.json')
+fixture=json.loads(fixture_path.read_text())
 checks = 0
 def client():
     return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -124,7 +125,7 @@ for invalid in (fixture_grant(exp=int(time.time())-1),fixture_grant(path='../out
     status, body=request(owner_client,invalid)
     check(status==403 and not body,'Invalid document grant rejected without bytes')
 public_root=Path(__file__).resolve().parents[1]/'website'
-guard=subprocess.run([r'C:\xampp\php\php.exe','-r',
+guard=subprocess.run([os.getenv('PHP_BINARY',r'C:\xampp\php\php.exe' if os.name=='nt' else 'php'),'-r',
     "require 'website/backend/includes/SecureDocumentAccess.php'; try { SecureDocumentAccess::getStorageRoot(); } catch (RuntimeException $e) { exit(0); } exit(1);"],
     cwd=public_root.parent,env={**os.environ,'RMS_UPLOAD_DIR':str(public_root)})
 check(guard.returncode==0,'Reject storage inside public website')
@@ -246,6 +247,27 @@ with opener.open(urllib.request.Request(BASE+pdf_link,headers={'Authorization':'
     check(response.read()==pdf and response.headers['Content-Disposition'].startswith('attachment;'),
           'Uploaded PDF is returned as an authenticated attachment')
 check(request(anonymous,pdf_link)[0]==403, 'Mobile PDF requires bearer or owner session')
+# Replace the PDF with a synthetic PNG. The server must decode and write a clean image.
+import zlib, struct
+def png_chunk(kind, data):
+    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+png = (b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))
+       +png_chunk(b'IDAT',zlib.compress(b'\0\x10\x20\x30'))+png_chunk(b'IEND',b''))
+marker=b'fixture-trailing-metadata'
+upload.data=upload_body.replace(b'fixture.pdf',b'fixture.png').replace(b'application/pdf',b'image/png').replace(pdf,png+marker)
+with opener.open(upload,timeout=8) as response:
+    image_link=json.load(response)['file_path']
+with opener.open(urllib.request.Request(BASE+image_link,headers={'Authorization':'Bearer '+resident_token})) as response:
+    clean=response.read()
+    check(response.headers['Content-Type']=='image/png' and clean.startswith(b'\x89PNG') and marker not in clean,
+          'Identity images are decoded and re-encoded')
+revoked_status,_=request(opener,pdf_link,token=resident_token)
+check(revoked_status==403,f'Replaced identity document grant is revoked (HTTP {revoked_status})')
+with owner_client.open(BASE+image_link+'&download=1') as response:
+    check(response.headers['Content-Disposition'].startswith('attachment;') and response.read()==clean,
+          'Explicit image download uses an attachment')
+request(admin,'admin/delete-doc.php',{'user_id':resident_id,'type':'aadhaar','csrf':csrf})
+check(request(owner_client,image_link)[0]==403,'Removing the owner reference revokes an issued grant')
 request(opener,'api/auth/logout.php',{},resident_token,True)
 check(request(opener,'api/resident/dashboard_stats.php',token=resident_token)[0]==401,'Logged-out token revoked')
 # Hold a real payment transaction open until InnoDB reports the delete handler waiting behind it.

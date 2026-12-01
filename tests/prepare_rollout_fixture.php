@@ -50,5 +50,5 @@ accounting_query($conn, "UPDATE users SET profile_pic='uploads/profiles/$profile
 accounting_query($conn, "INSERT INTO payment_notifications(user_id,bill_type,bill_id,amount,transaction_id,month,payment_method,sys_tx_id,status)
     VALUES($securityResident,'total',0,'1.00','test-rejected-$suffix','Total Balance','UPI','test-rejected-$suffix','Rejected')");
 $security = ['profile'=>$profileFile,'dismiss_id'=>mysqli_insert_id($conn)];
-file_put_contents(__DIR__.'/../.rollout-backups/http-fixture.json',json_encode(['payment_resident'=>$paymentResident,'admin'=>$admin,'password'=>$password,'residents'=>$residents,'security'=>$security]));
+file_put_contents(getenv('RMS_HTTP_FIXTURE_FILE') ?: __DIR__.'/../.rollout-backups/http-fixture.json',json_encode(['payment_resident'=>$paymentResident,'admin'=>$admin,'password'=>$password,'residents'=>$residents,'security'=>$security]));
 echo "Synthetic HTTP fixtures created only in $testDb.\n";

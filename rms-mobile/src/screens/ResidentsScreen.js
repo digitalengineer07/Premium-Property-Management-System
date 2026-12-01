@@ -89,6 +89,7 @@ const ResidentsScreen = ({ navigation }) => {
                 .filter(([, field]) => item[field]).map(([text, field]) => ({
                   text, onPress: () => openPrivateDocument('/api/admin/get_residents_directory.php', field, item.id),
                 })),
+              ...(Platform.OS === 'ios' ? [{ text: 'Cancel', style: 'cancel' }] : []),
             ], { cancelable: true })}>
             <Text style={styles.residentName}>{item.name}</Text>
             <View style={styles.roomBadge}>
