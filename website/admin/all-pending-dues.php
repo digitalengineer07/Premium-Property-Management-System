@@ -1,7 +1,6 @@
 <?php
 // admin/all-pending-dues.php
 require_once "../db.php";
-require_once "utils_mailer.php";
 session_start();
 
 if (!isset($_SESSION['admin'])) {
@@ -12,55 +11,16 @@ if (!isset($_SESSION['admin'])) {
 $success_msg = "";
 $error_msg = "";
 
-// Handle Manual Reminder
-if (isset($_GET['action']) && $_GET['action'] == 'remind') {
-    $bill_id = (int)$_GET['id'];
-    $bill_type = $_GET['type'];
-    
-    if ($bill_type == 'Rent') {
-        $q = mysqli_query($conn, "SELECT r.*, u.name, u.email FROM rent r JOIN users u ON r.user_id = u.id WHERE r.id = $bill_id");
-        $bill = mysqli_fetch_assoc($q);
-        $amount = $bill['rent_amount'];
-        $details = ["Rent for " . $bill['month']];
-    } else {
-        $q = mysqli_query($conn, "SELECT e.*, u.name, u.email FROM electricity e JOIN users u ON e.user_id = u.id WHERE e.id = $bill_id");
-        $bill = mysqli_fetch_assoc($q);
-        $amount = $bill['total_amount'];
-        $details = ["Rent & Electricity for " . $bill['month']];
-    }
-
-    if ($bill && !empty($bill['email'])) {
-        $pdf_path = ($bill_type == 'Electricity' && !empty($bill['bill_file'])) ? $bill['bill_file'] : null;
-        if (send_payment_reminder_email($bill['email'], $bill['name'], $details, $amount, $pdf_path)) {
-            log_reminder($conn, $bill['user_id'], $bill_id, $bill_type, $bill['month'], 'Manual', 'Sent');
-            $success_msg = "Manual reminder sent to " . htmlspecialchars($bill['name']);
-        } else {
-            $error_msg = "Failed to send email. Check mail server configuration.";
-        }
-    } else {
-        $error_msg = "Resident does not have a valid email address.";
-    }
-}
-
-// Handle Status Toggle (Stop/Enable)
-if (isset($_GET['action']) && $_GET['action'] == 'toggle') {
-    $bill_id = (int)$_GET['id'];
-    $bill_type = $_GET['type'];
-    $new_status = $_GET['status']; // Enabled or Disabled
-
-    $table = ($bill_type == 'Rent') ? 'rent' : 'electricity';
-    $stmt = mysqli_prepare($conn, "UPDATE $table SET reminder_status = ? WHERE id = ?");
-    mysqli_stmt_bind_param($stmt, "si", $new_status, $bill_id);
-    if (mysqli_stmt_execute($stmt)) {
-        $success_msg = "Reminders " . ($new_status == 'Enabled' ? 'ENABLED' : 'STOPPED') . " for this bill.";
-    }
-    mysqli_stmt_close($stmt);
+if (isset($_GET['action'])) {
+    header('Allow: POST');
+    http_response_code(405);
+    exit('Use the reminder form.');
 }
 
 // Fetch all Due and Partial Bills
 require_once __DIR__ . '/../backend/includes/accounting_reports.php';
 $open_map=[];
-foreach(accounting_open_items($conn) as $item) $open_map[$item['type'].':'.$item['id']]=$item['due_paise']/100;
+foreach(accounting_open_items($conn) as $item) $open_map[$item['type'].':'.$item['id']]=$item['due_paise'];
 $dues = [];
 $res1 = mysqli_query($conn, "SELECT r.*, u.name, u.room_no, 'Rent' as type, 
     (SELECT IFNULL(SUM(paid_amount - IF(adjustment_type = 'extra', adjustment_amount, 0)), 0) FROM payments WHERE bill_type='rent' AND bill_id=r.id) as already_paid 
@@ -69,7 +29,7 @@ $res1 = mysqli_query($conn, "SELECT r.*, u.name, u.room_no, 'Rent' as type,
 while($row = mysqli_fetch_assoc($res1)) {
     $row_due = $open_map['rent:'.$row['id']] ?? 0;
     if ($row_due > 0) {
-        $row['remaining_due'] = $row_due;
+        $row['remaining_due'] = accounting_decimal($row_due);
         $rem = mysqli_query($conn, "SELECT sent_at FROM payment_reminders WHERE bill_id = {$row['id']} AND bill_type='Rent' ORDER BY sent_at DESC LIMIT 1");
         $row['last_reminder'] = mysqli_fetch_assoc($rem)['sent_at'] ?? 'Never';
         $dues[] = $row;
@@ -83,7 +43,7 @@ $res2 = mysqli_query($conn, "SELECT e.*, u.name, u.room_no, 'Electricity' as typ
 while($row = mysqli_fetch_assoc($res2)) {
     $row_due = $open_map['electricity:'.$row['id']] ?? 0;
     if ($row_due > 0) {
-        $row['remaining_due'] = $row_due;
+        $row['remaining_due'] = accounting_decimal($row_due);
         $rem = mysqli_query($conn, "SELECT sent_at FROM payment_reminders WHERE bill_id = {$row['id']} AND bill_type='Electricity' ORDER BY sent_at DESC LIMIT 1");
         $row['last_reminder'] = mysqli_fetch_assoc($rem)['sent_at'] ?? 'Never';
         $dues[] = $row;
@@ -239,18 +199,38 @@ while($row = mysqli_fetch_assoc($res2)) {
                     
                     <div style="display: flex; gap: 8px;">
                         <?php if ($isDisabled): ?>
-                            <a href="?action=toggle&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>&status=Enabled" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; color: #10B981; border-color: #10B981; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
+                            <form method="post" action="manage-reminders.php" style="display:inline-flex;">
+<input type="hidden" name="action" value="toggle">
+<input type="hidden" name="csrf" value="<?= s(getCsrfToken()) ?>">
+<input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
+<input type="hidden" name="type" value="<?= s($d['type']) ?>">
+<input type="hidden" name="status" value="Enabled">
+<button type="submit" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; color: #10B981; border-color: #10B981; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
                                 <i class='bx bx-play-circle' style="font-size: 16px;"></i> Resume
-                            </a>
+                            </button>
+</form>
                         <?php else: ?>
-                            <a href="?action=toggle&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>&status=Disabled" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
+                            <form method="post" action="manage-reminders.php" style="display:inline-flex;">
+<input type="hidden" name="action" value="toggle">
+<input type="hidden" name="csrf" value="<?= s(getCsrfToken()) ?>">
+<input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
+<input type="hidden" name="type" value="<?= s($d['type']) ?>">
+<input type="hidden" name="status" value="Disabled">
+<button type="submit" class="btn-outline" style="padding: 6px 12px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600;">
                                 <i class='bx bx-pause-circle' style="font-size: 16px;"></i> Pause
-                            </a>
+                            </button>
+</form>
                         <?php endif; ?>
                         
-                        <a href="?action=remind&id=<?php echo $d['id']; ?>&type=<?php echo $d['type']; ?>" class="btn-primary" style="padding: 6px 16px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600; <?php echo $isDisabled ? 'opacity: 0.5; pointer-events: none;' : ''; ?>">
+                        <form method="post" action="manage-reminders.php" style="display:inline-flex;">
+<input type="hidden" name="action" value="remind">
+<input type="hidden" name="csrf" value="<?= s(getCsrfToken()) ?>">
+<input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
+<input type="hidden" name="type" value="<?= s($d['type']) ?>">
+<button type="submit" class="btn-primary" style="padding: 6px 16px; font-size: 11px; border-radius: 8px; text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 600; <?php echo $isDisabled ? 'opacity: 0.5; pointer-events: none;' : ''; ?>">
                             <i class='bx bx-send' style="font-size: 14px;"></i> Send Now
-                        </a>
+                        </button>
+</form>
                     </div>
                 </div>
             </div>

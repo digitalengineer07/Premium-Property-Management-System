@@ -214,6 +214,23 @@ final class SecureDocumentAccess {
         try { return self::save($conn,$owner,'profiles',stream_get_meta_data($tmp)['uri'],false); }
         finally { fclose($tmp); }
     }
+    private static function validatePdf(string $file): void {
+        $bytes = file_get_contents($file);
+        if ($bytes === false || !preg_match('/^%PDF-[12]\.[0-9](?:\r\n|\r|\n)/', $bytes) ||
+            !preg_match('/(?:\r|\n)%%EOF[\x00\x09\x0A\x0C\x0D\x20]*\z/', $bytes)) {
+            throw new InvalidArgumentException('Invalid PDF structure.');
+        }
+
+        // Decode escaped PDF names. Refuse object streams or encryption that can conceal actions.
+        if (preg_match_all('~/[^\x00\x09\x0A\x0C\x0D\x20()<>{}\[\]/%]+~', $bytes, $names)) {
+            $blocked = ['/JavaScript','/JS','/OpenAction','/AA','/Launch','/RichMedia','/EmbeddedFile','/XFA','/ObjStm','/Encrypt'];
+            foreach ($names[0] as $name) {
+                $name = preg_replace_callback('/#([0-9a-f]{2})/i', static fn($part) => chr(hexdec($part[1])), $name);
+                if (in_array($name, $blocked, true)) throw new InvalidArgumentException('PDF contains unsupported active or opaque content.');
+            }
+        }
+    }
+
     public static function save(mysqli $conn,int $owner,string $category,string $tmp,bool $allowPdf,bool $thumbnail=false): string {
         $actor=self::actor($conn);
         if (!$actor || ($actor[1]==='renter' && $owner!==$actor[0])) throw new InvalidArgumentException('Access denied.');
@@ -236,7 +253,10 @@ final class SecureDocumentAccess {
                 }
                 imagesavealpha($im,true);
                 if (!imagepng($im,$physical)) throw new RuntimeException('Cannot write image.');
-            } elseif (!copy($tmp,$physical)) throw new RuntimeException('Cannot save document.');
+            } else {
+                self::validatePdf($tmp);
+                if (!copy($tmp,$physical)) throw new RuntimeException('Cannot save document.');
+            }
             if (!chmod($physical,0600)) throw new RuntimeException('Private document permissions unavailable.');
             $source='uploads/'.$relative;
             accounting_atomic($conn,fn()=>self::register($conn,$owner,$relative,$source,hash_file('sha256',$physical),$actor));

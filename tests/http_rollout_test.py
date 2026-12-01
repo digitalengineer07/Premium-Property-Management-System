@@ -89,6 +89,9 @@ with admin.open(BASE+thumb) as response:
 payment={'csrf':hidden(html,'csrf'),'payment_request_id':hidden(html,'payment_request_id'),'type':'electricity','id':bills['arrears'],'paid_amount':'500.01','payment_mode':'Cash','ajax':'1'}
 status,body=request(admin,'admin/mark-paid.php',payment)
 check(status==200 and json.loads(body).get('success') is True,'AJAX partial payment returns JSON')
+for page in ('all-pending-dues.php','manage-reminders.php'):
+    status,html=request(admin,'admin/'+page)
+    check(status==200 and '10,799.99' in html,'Reminder flow displays exact partial balance on '+page)
 status,body=request(admin,'admin/mark-paid.php',payment)
 check(status==200 and 'already recorded' in json.loads(body)['message'],'Double submission does not duplicate cash receipt')
 
@@ -264,6 +267,14 @@ upload_body=(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; 
              'Content-Type: application/pdf\r\n\r\n').encode()+pdf+f'\r\n--{boundary}--\r\n'.encode()
 upload=urllib.request.Request(BASE+'api/resident/upload_aadhar.php',data=upload_body,headers={
     'Authorization':'Bearer '+resident_token,'Content-Type':'multipart/form-data; boundary='+boundary})
+for action in (b'/JavaScript', b'/OpenAction', b'/Java#53cript'):
+    forbidden=upload_body.replace(pdf,pdf.replace(b'/Catalog',b'/Catalog '+action+b' null'))
+    unsafe=urllib.request.Request(upload.full_url,data=forbidden,headers=dict(upload.header_items()))
+    try:
+        with opener.open(unsafe,timeout=8):
+            raise AssertionError('Active PDF was accepted')
+    except urllib.error.HTTPError as error:
+        check(error.code==400,'Active PDF rejected by upload route')
 with opener.open(upload,timeout=8) as response:
     pdf_link=json.load(response)['file_path']
 with opener.open(urllib.request.Request(BASE+pdf_link,headers={'Authorization':'Bearer '+resident_token})) as response:
@@ -413,4 +424,35 @@ fixture_sql(f"UPDATE payment_notifications SET status='Rejected' WHERE transacti
 fixture_sql(insert.replace('fixture-', 'retry-'))
 check(fixture_sql(f"SELECT COUNT(*) FROM payment_notifications WHERE transaction_id='{ref}'").stdout.strip() == '2',
       'Rejected claim remains in history and its reference can be resubmitted')
+for action in ('remind','toggle'):
+    check(request(admin,'admin/all-pending-dues.php?action='+action+'&id='+str(invoice_id))[0]==405,
+          'Legacy reminder GET is rejected')
+check(request(admin,'admin/manage-recharges.php?delete=1')[0]==405,'Recharge GET cannot delete')
+check(request(admin,'admin/manage-recharges.php',{'delete':1})[0]==403,'Recharge delete POST requires CSRF')
+for prefix in '=+-@':
+    name=prefix+'formula-fixture'
+    fixture_sql(f"UPDATE users SET name='{name}' WHERE id={payer['id']}")
+    status,csv_body=request(admin,'admin/export-rent-history.php?month=March+2026')
+    rows=list(csv.DictReader(io.StringIO(csv_body)))
+    check(status==200 and any(row['Resident Name']=="'"+name for row in rows),'Rent CSV neutralizes '+prefix)
+fixture_sql('RENAME TABLE electricity TO fixture_unavailable_electricity')
+try:
+    status,body=request(admin,'admin/mark-paid.php',dict(payment,csrf=csrf,id=invoice_id))
+    check(status==400 and json.loads(body)['message']=='Unable to record payment. No changes were saved.',
+          'Payment database failure returns a safe message')
+finally:
+    fixture_sql('RENAME TABLE fixture_unavailable_electricity TO electricity')
+standalone_code = """
+require 'website/db.php';
+session_start();
+$id = (int)$argv[1];
+$row = accounting_query($conn, "SELECT password FROM admin WHERE id=$id")->fetch_row();
+$_SESSION = ['admin'=>true, 'admin_id'=>$id, 'auth_fingerprint'=>auth_web_fingerprint($row[0]),
+             'workspace_slug'=>'another-standalone'];
+auth_web_guard($conn);
+exit(isset($_SESSION['admin']) ? 1 : 0);
+"""
+fixture_admin=fixture_sql('SELECT MIN(id) FROM admin').stdout.strip()
+check(subprocess.run([php,'-r',standalone_code,fixture_admin],env=worker_env).returncode==0,
+      'Standalone guard rejects a foreign slug with a matching account fingerprint')
 print(f'{checks} HTTP checks passed')

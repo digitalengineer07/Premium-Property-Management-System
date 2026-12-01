@@ -65,5 +65,5 @@ try {
     payment_response(true,$posted ? 'Payment recorded. Balance updated from the ledger.' : 'This receipt was already recorded. No duplicate payment was added.',$ajax);
 } catch (Throwable $failure) {
     error_log($failure->getMessage());
-    payment_response(false,$failure instanceof InvalidArgumentException || $failure instanceof RuntimeException ? $failure->getMessage() : 'Unable to record payment. No changes were saved.',$ajax);
+    payment_response(false,$failure instanceof InvalidArgumentException ? $failure->getMessage() : 'Unable to record payment. No changes were saved.',$ajax);
 }

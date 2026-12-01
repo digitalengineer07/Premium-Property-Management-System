@@ -580,15 +580,26 @@ $admin_user = htmlspecialchars($_SESSION['admin'], ENT_QUOTES, 'UTF-8');
             // 8. Anomalies
             const anomRes = await fetch('api_reports_saas.php?endpoint=anomalies&range=' + range);
             const anomData = await anomRes.json();
-            document.getElementById('anomalyContainer').innerHTML = anomData.map(a => `
-                <div style="background:#FFFBEB; border:1px solid #FDE68A; padding:16px; border-radius:12px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;">
-                    <div>
-                        <div style="font-size:13px; font-weight:700; color:#92400E;">${a.name} (Room ${a.room})</div>
-                        <div style="font-size:12px; color:#B45309; margin-top:4px;">Used ${a.units} units (${a.increase} vs prev)</div>
-                    </div>
-                    <a href="electricity-list.php" style="background:#FDE68A; color:#92400E; padding:6px 12px; border-radius:8px; font-size:11px; font-weight:700; text-decoration:none; transition:0.2s;">Audit</a>
-                </div>
-            `).join('');
+            const anomalies = document.getElementById('anomalyContainer');
+            anomalies.replaceChildren();
+            for (const anomaly of Array.isArray(anomData) ? anomData : []) {
+                const card = document.createElement('div');
+                card.style.cssText = 'background:#FFFBEB; border:1px solid #FDE68A; padding:16px; border-radius:12px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center;';
+                const details = document.createElement('div');
+                const title = document.createElement('div');
+                title.style.cssText = 'font-size:13px; font-weight:700; color:#92400E;';
+                title.textContent = anomaly.name + ' (Room ' + anomaly.room + ')';
+                const usage = document.createElement('div');
+                usage.style.cssText = 'font-size:12px; color:#B45309; margin-top:4px;';
+                usage.textContent = 'Used ' + anomaly.units + ' units (' + anomaly.increase + ' vs prev)';
+                const link = document.createElement('a');
+                link.href = 'electricity-list.php';
+                link.style.cssText = 'background:#FDE68A; color:#92400E; padding:6px 12px; border-radius:8px; font-size:11px; font-weight:700; text-decoration:none; transition:0.2s;';
+                link.textContent = 'Audit';
+                details.append(title, usage);
+                card.append(details, link);
+                anomalies.append(card);
+            }
 
             // 9. Expenses
             const expRes = await fetch('api_reports_saas.php?endpoint=expense_donut&range=' + range);

@@ -99,7 +99,9 @@ function auth_web_guard($conn): void {
         $status = $role === 'admin' ? '' : ',status';
         $rows = mysqli_query($conn, "SELECT password$status FROM $table WHERE id=$id");
         $account = $rows ? mysqli_fetch_assoc($rows) : null;
-        if (!$account || ($role === 'resident' && $account['status'] !== 'active') ||
+        $sessionWorkspace = $_SESSION['workspace_slug'] ?? null;
+        if (!is_string($sessionWorkspace) || !hash_equals(TenantConnectionManager::workspaceSlug(), $sessionWorkspace) ||
+            !$account || ($role === 'resident' && $account['status'] !== 'active') ||
             !hash_equals(auth_web_fingerprint($account['password']), (string)($_SESSION['auth_fingerprint'] ?? ''))) {
             $_SESSION = [];
         }

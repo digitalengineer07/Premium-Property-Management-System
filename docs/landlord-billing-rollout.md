@@ -153,7 +153,7 @@ Run **python -B tests/run_document_rollout.py** from the repository root on the 
 | Accounting unit | 18 checks passed |
 | Accounting unit and database combined | 120 checks passed, including the 18 unit checks |
 | Enrollment | Passed in two isolated workspace simulations |
-| Rollout, accounting and document HTTP regressions | 149 checks passed |
+| Rollout, accounting and document HTTP regressions | 150 checks passed |
 | Workspace signup, isolation and cross-workspace document access | Passed on two independent workspace databases |
 | Dashboard UPI and offline QR decoding | Both fixture landlords passed each suite |
 | Expo production bundles | Android 1,088 modules and iOS 1,092 modules, one bundle per platform |

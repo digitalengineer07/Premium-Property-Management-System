@@ -47,19 +47,20 @@ $res = mysqli_stmt_get_result($stmt);
 header('Content-Type: text/csv');
 header('Content-Disposition: attachment; filename="rent_history_' . $target_month . '.csv"');
 
+require_once __DIR__ . '/../backend/includes/csv.php';
 $output = fopen('php://output', 'w');
 fputcsv($output, ['Resident Name', 'Room No', 'Billing Month', 'Rent Amount', 'Amount Paid', 'Last Payment Date', 'Payment Modes', 'Status']);
 
 while ($row = mysqli_fetch_assoc($res)) {
     fputcsv($output, [
-        $row['renter_name'],
-        $row['room_no'],
-        $row['billing_month'],
+        csv_literal($row['renter_name']),
+        csv_literal($row['room_no']),
+        csv_literal($row['billing_month']),
         $row['rent_amount'],
         $row['amount_paid'],
-        $row['last_payment_date'] ?? 'N/A',
-        $row['payment_modes'] ?? 'N/A',
-        $row['rent_status']
+        csv_literal($row['last_payment_date'] ?? 'N/A'),
+        csv_literal($row['payment_modes'] ?? 'N/A'),
+        csv_literal($row['rent_status'])
     ]);
 }
 

@@ -33,13 +33,9 @@ $res = mysqli_query($conn, $sql);
 header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename=payments_export_' . date('Y-m-d') . '.csv');
 
+require_once __DIR__ . '/../backend/includes/csv.php';
 $output = fopen('php://output', 'w');
 fputcsv($output, ['Payment ID', 'Date', 'Time', 'Renter Name', 'Room No', 'Bill Type', 'Month', 'Amount', 'Mode', 'Transaction ID', 'Recorded By']);
-
-function csv_literal($value): string {
-    $value = (string)$value;
-    return strspn($value, "=+-@\t\r", 0, 1) ? "'" . $value : $value;
-}
 
 while ($row = mysqli_fetch_assoc($res)) {
     fputcsv($output, [
