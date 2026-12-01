@@ -125,7 +125,7 @@ Preflight checks standalone rent and combined electricity invoices separately. J
 ## Private document rollout
 
 1. Pause uploads and document edits for the workspace. Back up its MariaDB database and the entire legacy uploads tree to a private location. Keep the deployment's workspace slug stable. For a standalone installation, keep the database host, port and database name stable as well.
-2. Create a private directory outside the actual HTTP document root and outside the application directory. For example, use /home/account/domains/example.com/rms_uploads alongside public_html, or C:\\xampp\\rms_uploads outside htdocs. Grant the workspace PHP worker and migration account access. Use private filesystem permissions or Windows ACLs. Enable PHP fileinfo and GD with JPEG, PNG and WebP support.
+2. Create a private directory outside the actual HTTP document root and outside the application directory. For example, use /home/account/domains/example.com/rms_uploads alongside public_html, or C:\xampp\rms_uploads outside htdocs. Grant the workspace PHP worker and migration account access. Use private filesystem permissions or Windows ACLs. Enable PHP fileinfo and GD with JPEG, PNG and WebP support.
 3. Set **RMS_UPLOAD_DIR** to that directory in both the web worker and CLI environment. Set **RMS_DOC_SIGNING_SECRET** to a dedicated random secret of at least 32 characters per workspace. Generate one with **php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"** and store it in the deployment secret configuration. The fallback is the configured **RMS_PAYMENT_SECRET** environment variable. Set **RMS_APP_URL** to the workspace's HTTPS URL for reminder and receipt emails.
 4. From the release directory, select the workspace's own database credentials and run the following commands. Replace PUBLIC_ROOT with Apache's actual DocumentRoot, including the parent htdocs directory for a nested XAMPP deployment. The schema migration creates the access log and the mapping from each renter's current database reference to an opaque private filename.
 
@@ -141,3 +141,98 @@ php tools/migrate_uploads_to_private_dir.php --database=WORKSPACE_DB --backup=/p
 7. Inspect **document_access_logs** for UPLOAD, VIEW, DOWNLOAD and DENIED. PDF delivery and forced image downloads count as DOWNLOAD. Anonymous or invalid credentials use actor ID zero with the schema's renter role placeholder. An unverified path uses the [unsigned] marker. Audit outages prevent file delivery. Rotating the document secret invalidates outstanding links. Protect these logs with the same access and retention controls as other renter records.
 
 For rollback, keep the private-file tree, its mappings, and writes since cutover. Pause writes before changing releases. Reverting only the PHP release would strand new private uploads. Restore and verify a matched backup in isolation before switching traffic.
+
+## Private document verification
+
+Run **python -B tests/run_document_rollout.py** from the repository root on the local XAMPP test host. The runner reads the schema of **renter_rollout_test**, creates a randomly named database, and starts PHP on a loopback port. Its documents, signing secrets, accounts and transactions are synthetic. Run **python -B tests/workspace_signup_http_test.py** for the separate two-workspace checks.
+
+| Local check | Result |
+|---|---|
+| PHP syntax | 232 files passed |
+| Git whitespace | Passed |
+| Accounting unit | 18 checks passed |
+| Accounting unit and database combined | 120 checks passed, including the 18 unit checks |
+| Enrollment | Passed in two isolated workspace simulations |
+| Rollout, accounting and document HTTP regressions | 149 checks passed |
+| Workspace signup, isolation and cross-workspace document access | Passed on two independent workspace databases |
+| Dashboard UPI and offline QR decoding | Both fixture landlords passed each suite |
+| Expo production bundles | Android 1,088 modules and iOS 1,092 modules, one bundle per platform |
+
+The copy drill migrated one image referenced by two database fields. The repeat check verified both references, with zero pending copies and zero errors. Both tenant fixtures used the same document signing key and relative filename to exercise workspace binding. The HTTP suite also exercised positive reads with cookies and bearer tokens, audit entries, modified and expired links, traversal rejection, PDF attachments, image re-encoding, private thumbnails and revocation after replacement or deletion.
+
+Deployment-specific checks remain for Hostinger's Apache overrides, filesystem permissions and any CDN rules. The bundle exports do not exercise the native document picker or viewer on a physical phone.
+
+### Files changed for private documents
+
+```text
+docs/landlord-billing-rollout.md
+migrations/20261202_document_access_logs.php
+rms-mobile/package-lock.json
+rms-mobile/package.json
+rms-mobile/src/api.js
+rms-mobile/src/openPrivateDocument.js
+rms-mobile/src/screens/ElectricityRecordsScreen.js
+rms-mobile/src/screens/ResidentProfileScreen.js
+rms-mobile/src/screens/ResidentsScreen.js
+tests/http_rollout_test.py
+tests/prepare_rollout_fixture.php
+tests/rollout_router.php
+tests/run_document_rollout.py
+tests/workspace_signup_http_test.py
+tools/migrate_uploads_to_private_dir.php
+website/.htaccess
+website/admin/delete-doc.php
+website/admin/delete-renter.php
+website/admin/download-agreement.php
+website/admin/download.php
+website/admin/edit-renter.php
+website/admin/electricity-list.php
+website/admin/generate_pdf.php
+website/admin/manage-queries.php
+website/admin/manage-renters.php
+website/admin/save-bill.php
+website/admin/slip.php
+website/admin/update-electricity.php
+website/admin/upload-aadhaar.php
+website/admin/upload-agreement.php
+website/admin/upload-electricity-doc.php
+website/admin/utils_mailer.php
+website/admin/view-renter.php
+website/backend/api/admin/dashboard_stats.php
+website/backend/api/admin/get_all_electricity.php
+website/backend/api/admin/get_residents_directory.php
+website/backend/api/resident/dashboard_stats.php
+website/backend/api/resident/profile.php
+website/backend/api/resident/upload_aadhar.php
+website/backend/includes/SecureDocumentAccess.php
+website/backend/includes/workspace_images.php
+website/db.php
+website/renter/documents.php
+website/renter/profile.php
+website/renter/queries.php
+website/renter/upload-profile-pic.php
+website/renter/views/desktop/about-dev_desktop.php
+website/renter/views/desktop/dashboard_desktop.php
+website/renter/views/desktop/documents_desktop.php
+website/renter/views/desktop/electricity-record_desktop.php
+website/renter/views/desktop/my-bills_desktop.php
+website/renter/views/desktop/my-payments_desktop.php
+website/renter/views/desktop/notices_desktop.php
+website/renter/views/desktop/payment-approvals_desktop.php
+website/renter/views/desktop/payment-history_desktop.php
+website/renter/views/desktop/profile_desktop.php
+website/renter/views/desktop/queries_desktop.php
+website/renter/views/mobile/about-dev_mobile.php
+website/renter/views/mobile/dashboard_mobile.php
+website/renter/views/mobile/documents_mobile.php
+website/renter/views/mobile/electricity-record_mobile.php
+website/renter/views/mobile/my-bills_mobile.php
+website/renter/views/mobile/my-payments_mobile.php
+website/renter/views/mobile/notices_mobile.php
+website/renter/views/mobile/payment-history_mobile.php
+website/renter/views/mobile/profile_mobile.php
+website/renter/views/mobile/queries_mobile.php
+website/sw.js
+website/uploads/.htaccess
+website/view_document.php
+```

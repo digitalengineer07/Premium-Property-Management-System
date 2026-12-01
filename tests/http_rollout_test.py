@@ -35,6 +35,25 @@ def login(opener, path, username):
     check(status==200 and 'Invalid admin' not in html and 'Fatal error' not in html, 'Web login '+path)
     return html
 
+import struct, zlib
+def fixture_png(width,height):
+    def chunk(kind, data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+    pixels=(b'\0'+b'\x10\x20\x30'*width)*height
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',width,height,8,2,0,0,0))
+            +chunk(b'IDAT',zlib.compress(pixels))+chunk(b'IEND',b''))
+
+def create_bill_with_photo(opener,fields):
+    boundary=secrets.token_hex(16)
+    body=b''.join((f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n').encode()
+                  for key,value in fields.items())
+    body+=(f'--{boundary}\r\nContent-Disposition: form-data; name="meter_crop"; filename="fixture.png"\r\n'
+           'Content-Type: image/png\r\n\r\n').encode()+fixture_png(600,60)+f'\r\n--{boundary}--\r\n'.encode()
+    req=urllib.request.Request(BASE+'admin/save-bill.php',data=body,
+                               headers={'Content-Type':'multipart/form-data; boundary='+boundary})
+    with opener.open(req) as response:
+        return response.status,response.read().decode()
+
 admin = client(); login(admin, 'admin/login.php', fixture['admin'])
 for path in ['admin/dashboard.php','admin/manage-payments.php','admin/master-ledger.php','admin/reports.php','admin/monthly-report.php','admin/bill-generator.php','admin/electricity-list.php']:
     status, html=request(admin,path)
@@ -52,7 +71,8 @@ _, html=request(admin,'admin/bill-generator.php'); csrf=hidden(html,'csrf') if '
 bills={}
 for mode, resident in fixture['residents'].items():
     payload={'csrf':csrf,'user_id':resident['id'],'bill_month':'2026-01','bill_date':'2026-02-03','previous_reading':'0','current_reading':'100','rate_per_unit':'8','rent_amount':'10000','maintenance':'500','dues':'0','extra_charges':'0'}
-    status, body=request(admin,'admin/save-bill.php',payload); result=json.loads(body)
+    status, body=create_bill_with_photo(admin,payload) if mode=='advance' else request(admin,'admin/save-bill.php',payload)
+    result=json.loads(body)
     check(result.get('success') is True and float(result['total_amount'])==11300, 'Create '+mode+' monthly invoice: '+body)
     bills[mode]=result['bill_id']
     status, body=request(admin,'admin/save-bill.php',payload)
@@ -63,6 +83,9 @@ for mode, resident in fixture['residents'].items():
         check(status==200 and not re.search(r'(Fatal error|Parse error|Warning(?:</b>)?:|Deprecated(?:</b>)?:)',html), 'Resident page '+path)
 
 _, html=request(admin,'admin/electricity-list.php')
+thumb=re.search(r'<img src="\.\./(view_document\.php\?t=[\w.-]+)" onerror=',html)[1]
+with admin.open(BASE+thumb) as response:
+    check(struct.unpack('>II',response.read()[16:24])==(300,30),'Meter thumbnail preserves proportions in private storage')
 payment={'csrf':hidden(html,'csrf'),'payment_request_id':hidden(html,'payment_request_id'),'type':'electricity','id':bills['arrears'],'paid_amount':'500.01','payment_mode':'Cash','ajax':'1'}
 status,body=request(admin,'admin/mark-paid.php',payment)
 check(status==200 and json.loads(body).get('success') is True,'AJAX partial payment returns JSON')
@@ -248,11 +271,7 @@ with opener.open(urllib.request.Request(BASE+pdf_link,headers={'Authorization':'
           'Uploaded PDF is returned as an authenticated attachment')
 check(request(anonymous,pdf_link)[0]==403, 'Mobile PDF requires bearer or owner session')
 # Replace the PDF with a synthetic PNG. The server must decode and write a clean image.
-import zlib, struct
-def png_chunk(kind, data):
-    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
-png = (b'\x89PNG\r\n\x1a\n'+png_chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))
-       +png_chunk(b'IDAT',zlib.compress(b'\0\x10\x20\x30'))+png_chunk(b'IEND',b''))
+png=fixture_png(1,1)
 marker=b'fixture-trailing-metadata'
 upload.data=upload_body.replace(b'fixture.pdf',b'fixture.png').replace(b'application/pdf',b'image/png').replace(pdf,png+marker)
 with opener.open(upload,timeout=8) as response:
@@ -377,6 +396,9 @@ for role,actor,action in [('admin',None,'DOWNLOAD'),('renter',target['id'],'VIEW
     result=fixture_sql(f"SELECT COUNT(*) FROM document_access_logs WHERE actor_role='{role}' AND action='{action}'"
         f" AND renter_id={target['id']} AND ip_address='127.0.0.1'{actor_filter}")
     check(int(result.stdout.strip())>0, 'Audit records authorized and denied document operations')
+traversal=fixture_sql(f"SELECT COUNT(*) FROM document_access_logs WHERE action='DENIED' AND actor_id={target['id']} "
+                      f"AND renter_id={target['id']} AND document_path='../outside'")
+check(int(traversal.stdout.strip())==1, 'Denied traversal is audited against its authenticated actor and owner')
 rent_insert = f"INSERT INTO rent(user_id,month,rent_amount,status,due_date) VALUES({payer['id']},'March 2026',100,'Due','2026-03-31')"
 fixture_sql(rent_insert)
 duplicate = fixture_sql(rent_insert.replace('March 2026','2026-03'), False)

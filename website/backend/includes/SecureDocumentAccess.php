@@ -97,10 +97,11 @@ final class SecureDocumentAccess {
             if ($owner && $owner!==$actor[0]) return '';
             $owner=$actor[0];
         }
+        if ($owner<1) return '';
         $ws=self::workspace();
-        $stmt=$conn->prepare('SELECT relative_path,renter_id FROM private_documents WHERE workspace_slug=? AND source_path=? AND (?=0 OR renter_id=?) LIMIT 2');
+        $stmt=$conn->prepare('SELECT relative_path,renter_id FROM private_documents WHERE workspace_slug=? AND source_path=? AND renter_id=?');
         if (!$stmt) throw new RuntimeException('Document migration required.');
-        $stmt->bind_param('ssii',$ws,$source,$owner,$owner);
+        $stmt->bind_param('ssi',$ws,$source,$owner);
         $stmt->execute();
         $rows=$stmt->get_result();
         if ($rows->num_rows!==1) return '';
@@ -162,9 +163,12 @@ final class SecureDocumentAccess {
             if (!is_string($token) || !preg_match('/^([A-Za-z0-9_-]{1,1024})\.([A-Za-z0-9_-]{43})$/D',$token,$m) ||
                 !hash_equals(self::b64(hash_hmac('sha256',$m[1],self::key(),true)),$m[2])) throw new InvalidArgumentException();
             $p=json_decode(base64_decode(strtr($m[1],'-_','+/'),true),true);
-            if (!is_array($p) || !is_string($p['path'] ?? null) || !self::validPath($p['path']) ||
-                ($p['ws'] ?? null)!==self::workspace() || !is_int($p['rid'] ?? null) || $p['rid']<1) throw new InvalidArgumentException();
-            $owner=$p['rid']; $path=$p['path'];
+            if (!is_array($p) || ($p['ws'] ?? null)!==self::workspace() || !is_int($p['rid'] ?? null) ||
+                $p['rid']<1 || $p['rid']>4294967295 || !is_string($p['path'] ?? null)) throw new InvalidArgumentException();
+            $owner=$p['rid'];
+            // Bound the audit field even for a malformed, correctly signed local grant.
+            $path=substr(preg_replace('/[^A-Za-z0-9._\/-]/','?', $p['path']),0,255);
+            if (!self::validPath($p['path'])) throw new InvalidArgumentException();
             if (!$actor || ($adminOnly && $actor[1]!=='admin') || ($p['aid'] ?? null)!==$actor[0] || ($p['role'] ?? null)!==$actor[1] ||
                 ($actor[1]==='renter' && $owner!==$actor[0]) || !is_int($p['exp'] ?? null) || $p['exp']<time() || $p['exp']>time()+60) throw new InvalidArgumentException();
             $ws=self::workspace();

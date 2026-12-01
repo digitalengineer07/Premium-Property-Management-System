@@ -412,7 +412,7 @@ if ($elec_id > 0) {
                             <input type="file" name="bill_file" accept=".jpg,.png,.jpeg,.pdf" style="padding: 10px; cursor: pointer; background: transparent; border: 1px dashed var(--border);">
                             <?php if (!empty($elec_row['bill_file'])): ?>
                                 <div style="margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
-                                    <a href="<?= s(document_link($elec_row['bill_file'],0,'bills')) ?>" target="_blank" class="btn-outline" style="font-size: 12px; padding: 6px 14px;"><i class='bx bx-download'></i> View Current Scan</a>
+                                    <a href="<?= s(document_link($elec_row['bill_file'],(int)$elec_row['user_id'],'bills')) ?>" target="_blank" class="btn-outline" style="font-size: 12px; padding: 6px 14px;"><i class='bx bx-download'></i> View Current Scan</a>
                                     <a href="slip.php?elec_id=<?php echo (int)$elec_row['id']; ?>" target="_blank" class="btn-primary" style="font-size: 12px; padding: 6px 14px; background: var(--primary-purple);"><i class='bx bx-receipt'></i> View Gen PDF</a>
                                 </div>
                             <?php endif; ?>
