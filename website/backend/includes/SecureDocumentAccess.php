@@ -210,7 +210,7 @@ final class SecureDocumentAccess {
         try { return self::save($conn,$owner,'profiles',stream_get_meta_data($tmp)['uri'],false); }
         finally { fclose($tmp); }
     }
-    public static function save(mysqli $conn,int $owner,string $category,string $tmp,bool $allowPdf): string {
+    public static function save(mysqli $conn,int $owner,string $category,string $tmp,bool $allowPdf,bool $thumbnail=false): string {
         $actor=self::actor($conn);
         if (!$actor || ($actor[1]==='renter' && $owner!==$actor[0])) throw new InvalidArgumentException('Access denied.');
         $mime=(new finfo(FILEINFO_MIME_TYPE))->file($tmp);
@@ -226,6 +226,10 @@ final class SecureDocumentAccess {
                     ($category==='profiles' && ($info[0]*$info[1]>4194304 || max($info[0],$info[1])>4096))) throw new InvalidArgumentException('Image dimensions exceed limit.');
                 $im=@imagecreatefromstring(file_get_contents($tmp));
                 if (!$im) throw new InvalidArgumentException('Invalid image encoding.');
+                if ($thumbnail && imagesx($im)>300) {
+                    $im=imagescale($im,300,-1,IMG_BILINEAR_FIXED);
+                    if (!$im) throw new RuntimeException('Cannot resize meter image.');
+                }
                 imagesavealpha($im,true);
                 if (!imagepng($im,$physical)) throw new RuntimeException('Cannot write image.');
             } elseif (!copy($tmp,$physical)) throw new RuntimeException('Cannot save document.');

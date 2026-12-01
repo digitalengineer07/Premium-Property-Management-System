@@ -33,6 +33,8 @@ self.addEventListener('activate', event => {
 // Network-First strategy: Always fetch from network first, only use cache if offline
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
+  const path = new URL(event.request.url).pathname;
+  if (/(?:\/uploads\/|\/(?:view_document|download|download-agreement)\.php$)/i.test(path)) return;
 
   event.respondWith(
     fetch(event.request)

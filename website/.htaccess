@@ -123,3 +123,16 @@ AddDefaultCharset UTF-8
     ExpiresByType application/pdf "access plus 1 month"
     ExpiresByType image/vnd.microsoft.icon "access plus 1 year"
 </IfModule>
+
+# Override the static asset policy for authenticated document streams.
+<FilesMatch "^(view_document|download|download-agreement)\.php$">
+    <IfModule mod_expires.c>
+        ExpiresActive Off
+    </IfModule>
+    <IfModule mod_headers.c>
+        Header unset X-Frame-Options
+        Header always set X-Frame-Options "DENY"
+        Header unset Cache-Control
+        Header always set Cache-Control "private, no-store, no-cache, must-revalidate, max-age=0"
+    </IfModule>
+</FilesMatch>

@@ -146,7 +146,10 @@ try {
     }
     $meter_screenshot_orig=$images['meter_original'] ?? null;
     $meter_screenshot=$images['meter_crop'] ?? $images['meter_screenshot'] ?? $meter_screenshot_orig;
-    $meter_screenshot_thumb=$meter_screenshot;
+    if ($meter_screenshot !== null) {
+        $original=SecureDocumentAccess::physical('meter_readings/'.$meter_screenshot);
+        $meter_screenshot_thumb=basename(SecureDocumentAccess::save($conn,$user_id,'meter_readings',$original,false,true));
+    }
     $bill_id = accounting_post_generated_bill($conn, $user_id, $month_display, $bill_date,
         $previous_reading, $current_reading, $validated, $extra_charges_desc, $bill_id_str,
         [$meter_screenshot, $meter_screenshot_orig, $meter_screenshot_thumb]);
